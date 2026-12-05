@@ -159,7 +159,7 @@ async function mutate(req, apply, validate, session) {
     const result = await apply(items, { createOperations, now });
     if (result?.replayedTicket) return result.replayedTicket;
     if (result?.unchangedTicket) return result.unchangedTicket;
-    validateGraph(items);
+    validateGraph(items, previousProjection);
     retainRevalidation(items, previousProjection, req);
     validate?.(items, result);
     // Leave room below MongoDB's BSON ceiling for storage overhead.

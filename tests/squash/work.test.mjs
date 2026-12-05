@@ -61,9 +61,9 @@ test("Squash work persists with membership, graph integrity, history and convent
     method: "PATCH", body: { ...body, version: item.version }, ...options,
   });
 
-  const milestone = await add({ title: "Foundation", type: "milestone" });
-  const release = await add({ title: "First release", type: "release", parentId: milestone.id });
-  const objective = await add({ title: "Work management", type: "objective", parentId: release.id });
+  const release = await add({ title: "First release", type: "release" });
+  const milestone = await add({ title: "Foundation", type: "milestone", parentId: release.id });
+  const objective = await add({ title: "Work management", type: "objective", parentId: milestone.id });
   const parentTask = await add({ title: "A shared board", type: "task", parentId: objective.id });
   const first = await add({ title: "Backend", parentId: parentTask.id, assigneeId: String(member._id) });
   const leaf = await add({ title: "Store task data", type: "subtask", parentId: first.id });
@@ -91,6 +91,7 @@ test("Squash work persists with membership, graph integrity, history and convent
   const after = await request(root, { user: member });
   assert.equal(after.items.find(item => item.id === second.id).readyToStart, true);
   assert.deepEqual(after.items.find(item => item.id === milestone.id).progress, { done: 0, total: 1 });
+  assert.deepEqual(after.items.find(item => item.id === release.id).progress, { done: 0, total: 1 });
 
   const peerA = await add({ title: "Concurrent A" });
   const peerB = await add({ title: "Concurrent B" });
@@ -120,6 +121,46 @@ test("Squash work persists with membership, graph integrity, history and convent
   assert.deepEqual(detail.activity.map(event => event.type), ["created", "commented"]);
   await request("/bugs?projectId=" + project._id, { status: 404, raw: true });
   assert.equal((await request(root)).items.find(item => item.id === bug.id).type, "bug");
+
+  await t.test("New releases stay at the root and existing reverse edges remain editable", async () => {
+    const legacyMilestone = await add({ title: "Historical root milestone", type: "milestone" });
+    const otherMilestone = await add({ title: "Another root milestone", type: "milestone" });
+    const legacyRelease = await add({ title: "Historical release", type: "release" });
+    const archivedRelease = await add({ title: "Archived historical release", type: "release" });
+    const finishedWork = await add({ title: "Completed historical work", parentId: legacyRelease.id, status: "done" });
+    const rootWork = await add({ title: "Work directly in a root milestone", parentId: otherMilestone.id });
+    assert.equal(rootWork.parentId, otherMilestone.id);
+
+    await add({ title: "Invalid new release", type: "release", parentId: legacyMilestone.id }, { status: 400 });
+    await edit(release, { parentId: legacyMilestone.id }, { status: 400 });
+    const { Graph } = require("../../src/modules/squash/work/model");
+    await Graph.updateOne({ _id: project._id, "items.id": legacyRelease.id },
+      { $set: { "items.$.parentId": legacyMilestone.id } });
+    await Graph.updateOne({ _id: project._id, "items.id": archivedRelease.id },
+      { $set: { "items.$.parentId": otherMilestone.id, "items.$.archivedAt": new Date().toISOString() } });
+
+    const detail = item => request(root + "/" + item.id);
+    assert.deepEqual((await detail(legacyMilestone)).progress, { done: 1, total: 1 });
+    await edit(legacyMilestone, { parentId: legacyRelease.id }, { status: 400 });
+    await edit(legacyRelease, { parentId: otherMilestone.id }, { status: 400 });
+    const revised = await edit(legacyRelease, { parentId: legacyMilestone.id, description: "Preserved release history" });
+    assert.equal(revised.parentId, legacyMilestone.id);
+    assert.equal((await detail(finishedWork)).complete, true);
+    assert.deepEqual((await detail(revised)).activity.map(event => event.type), ["created", "updated"]);
+
+    const detached = await edit(revised, { parentId: null });
+    await edit(detached, { parentId: legacyMilestone.id }, { status: 400 });
+    assert.equal((await detail(detached)).parentId, null);
+    assert.deepEqual((await detail(detached)).progress, { done: 1, total: 1 });
+    const repairedMilestone = await edit(legacyMilestone, { parentId: detached.id });
+    assert.equal(repairedMilestone.parentId, detached.id);
+    assert.deepEqual((await detail(detached)).progress, { done: 1, total: 1 });
+    const restoredArchive = await request(root + "/" + archivedRelease.id + "/archive", {
+      method: "PATCH", body: { version: archivedRelease.version, archived: false },
+    });
+    assert.equal(restoredArchive.parentId, otherMilestone.id);
+    assert.equal(restoredArchive.archivedAt, null);
+  });
 
   await t.test("B01 rejects Done while a prerequisite is incomplete", async () => {
     const prerequisite = await add({ title: "Unfinished prerequisite" });
@@ -453,10 +494,13 @@ test("Squash work persists with membership, graph integrity, history and convent
     const project = await request("/projects", { method: "POST", body: { name: "Public demo fixture" }, status: 201 });
     const base = "/projects/" + project._id;
     const work = base + "/work";
-    const showcase = await request(work, { method: "POST", body: {
-      title: "Showcase work", description: "PRIVATE DESCRIPTION", assigneeId: String(owner._id), status: "ready",
-    }, status: 201 });
-    const privateItem = await request(work, { method: "POST", body: { title: "Unselected private work" }, status: 201 });
+    const create = body => request(work, { method: "POST", body, status: 201 });
+    const release = await create({ title: "Showcase release", type: "release" });
+    const milestone = await create({ title: "Showcase milestone", type: "milestone", parentId: release.id });
+    const showcase = await create({
+      title: "Showcase work", description: "PRIVATE DESCRIPTION", assigneeId: String(owner._id), status: "ready", parentId: milestone.id,
+    });
+    const privateItem = await create({ title: "Unselected private work" });
     await request(base + "/members", { method: "POST", body: { email: member.email } });
     const publish = (itemIds, options = {}) => request(base + "/demo", {
       method: "PATCH", body: { itemIds, confirmed: true }, ...options,
@@ -472,12 +516,19 @@ test("Squash work persists with membership, graph integrity, history and convent
     await request(base + "/demo", {
       method: "PATCH", body: { confirmed: false, itemIds: [showcase.id] }, status: 400,
     });
-    const saved = await publish([showcase.id]);
-    assert.deepEqual(saved.demoItemIds, [showcase.id]);
+    const selected = [release.id, milestone.id, showcase.id];
+    const saved = await publish(selected);
+    assert.deepEqual(saved.demoItemIds, selected);
     const publicRecord = await request(base + "/public", { user: null });
     assert.deepEqual(publicRecord.demo, [{
-      number: showcase.number, title: showcase.title, type: "task", status: "ready",
+      number: release.number, title: release.title, type: "release", status: "backlog",
       priority: "medium", parentNumber: null,
+    }, {
+      number: milestone.number, title: milestone.title, type: "milestone", status: "backlog",
+      priority: "medium", parentNumber: release.number,
+    }, {
+      number: showcase.number, title: showcase.title, type: "task", status: "ready",
+      priority: "medium", parentNumber: milestone.number,
     }]);
     assert.ok(!JSON.stringify(publicRecord).includes(privateItem.title));
     assert.ok(!JSON.stringify(publicRecord).includes("PRIVATE DESCRIPTION"));
@@ -486,7 +537,7 @@ test("Squash work persists with membership, graph integrity, history and convent
     await request(work + "/" + showcase.id, {
       method: "PATCH", body: { version: showcase.version, title: "Unpublished edit" },
     });
-    assert.equal((await request(base + "/public", { user: null })).demo[0].title, "Showcase work");
+    assert.equal((await request(base + "/public", { user: null })).demo.find(item => item.number === showcase.number).title, "Showcase work");
     await request(base + "/visibility", { method: "PATCH", body: { visibility: "private" } });
     await request(base + "/public", { user: null, status: 404 });
     assert.ok((await request("/projects/demos", { user: null })).every(entry => entry.id !== project._id));

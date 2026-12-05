@@ -36,7 +36,7 @@ async function collectChanges(db, session) {
   for await (const graph of db.collection("squash_work_graphs").find({}, { session })) {
     const before = existingFields(graph, fields.squash_work_graphs);
     const items = graph.items.map(migrateItem);
-    validateGraph(items);
+    validateGraph(items, graph.items);
     if (!isDeepStrictEqual(graph.items, items) || Object.keys(before).length > 2) {
       changes.push({
         collection: "squash_work_graphs", id: graph._id, before,

@@ -1,8 +1,8 @@
 const BadRequestError = require("../../../core/errors/bad-request-error");
 
 const parents = {
-  milestone: [],
-  release: ["milestone"],
+  milestone: ["release"],
+  release: [],
   objective: ["milestone", "release"],
   task: ["milestone", "release", "objective", "task"],
   bug: ["milestone", "release", "objective", "task"],
@@ -10,8 +10,9 @@ const parents = {
 };
 const planningTypes = new Set(["milestone", "release", "objective"]);
 
-function validateGraph(items) {
+function validateGraph(items, previousItems = []) {
   const byId = new Map(items.map(item => [item.id, item]));
+  const previousById = new Map(previousItems.map(item => [item.id, item]));
   for (const item of items) {
     if (!item.removedAt && !Object.hasOwn(parents, item.type)) throw new BadRequestError("Choose a valid work type");
     const seen = new Set([item.id]);
@@ -25,7 +26,12 @@ function validateGraph(items) {
       throw new BadRequestError("Choose an active QA testing task in this project");
     }
     const parent = byId.get(item.parentId);
-    if ((item.parentId && (parent?.archivedAt || !parents[item.type]?.includes(parent?.type))) ||
+    const previousItem = previousById.get(item.id);
+    // Keep the same historical edge without making it available for new planning.
+    const existingReverseEdge = item.type === "release" && parent?.type === "milestone" &&
+      previousItem?.type === "release" && previousItem.parentId === parent.id &&
+      previousById.get(parent.id)?.type === "milestone";
+    if ((item.parentId && (parent?.archivedAt || (!parents[item.type]?.includes(parent?.type) && !existingReverseEdge))) ||
         (item.type === "subtask" && !parent)) {
       throw new BadRequestError("Choose a valid parent for this work type");
     }
