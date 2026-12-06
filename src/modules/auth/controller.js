@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../users/model");
 const { deriveDisplayName, sanitizeUser, sanitizeUserSettings } = require("../users/utils");
 const session = require("./session");
+const { passwordPolicyError } = require("./password-policy");
 
 const BadRequestError = require("../../core/errors/bad-request-error");
 const ConflictError = require("../../core/errors/conflict-error");
@@ -13,6 +14,8 @@ const UnauthorizedError = require("../../core/errors/unauthorized-error");
  */
 const createUser = (req, res, next) => {
   const { name, avatar, email, password } = req.body;
+  const policyError = passwordPolicyError(password);
+  if (policyError) return next(new BadRequestError(policyError));
   const normalizedAvatar =
     typeof avatar === "string" && avatar.trim() ? avatar : undefined;
   const displayName = deriveDisplayName({ name, email });
@@ -177,6 +180,8 @@ const updateCurrentAuthUser = (req, res, next) => {
  */
 const updateCurrentUserPassword = (req, res, next) => {
   const { currentPassword, newPassword } = req.body;
+  const policyError = passwordPolicyError(newPassword);
+  if (policyError) return next(new BadRequestError(policyError));
 
   User.findById(req.user._id)
     .select("+password")

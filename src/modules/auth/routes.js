@@ -2,6 +2,7 @@ const router = require("express").Router();
 
 const auth = require("../../core/middleware/auth");
 const session = require("./session");
+const { createSignInLimit } = require("./sign-in-limit");
 const User = require("../users/model");
 const { sanitizeUser } = require("../users/utils");
 const {
@@ -21,7 +22,7 @@ const {
 } = require("./validators");
 
 router.post("/signup", validateSignup, createUser);
-router.post("/signin", validateLogin, login);
+router.post("/signin", validateLogin, createSignInLimit(), login);
 router.use("/session", (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();

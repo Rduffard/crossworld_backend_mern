@@ -30,7 +30,7 @@ module.exports.validateSignup = celebrate({
       "string.empty": 'The "password" field must be filled in',
       "any.required": 'The "password" field must be filled in',
     }),
-  }),
+  }).required(),
 });
 
 module.exports.validateLogin = celebrate({
@@ -45,7 +45,7 @@ module.exports.validateLogin = celebrate({
       "string.empty": 'The "password" field must be filled in',
       "any.required": 'The "password" field must be filled in',
     }),
-  }),
+  }).required(),
 });
 
 module.exports.validateUserSettingsUpdate = celebrate({
@@ -137,5 +137,5 @@ module.exports.validateCurrentUserPasswordUpdate = celebrate({
         "string.empty": 'The "confirmPassword" field must be filled in',
         "any.required": 'The "confirmPassword" field must be filled in',
       }),
-  }),
+  }).required(),
 });
