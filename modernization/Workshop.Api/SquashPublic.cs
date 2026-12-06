@@ -32,6 +32,18 @@ internal static class SquashPublic
 
     private static async Task<IResult> Read(string projectId, WorkshopDatabase db, CancellationToken cancellationToken)
     {
+        var hex = projectId.All(Uri.IsHexDigit);
+        if (!hex || projectId.Length != 24)
+        {
+            return Results.BadRequest(new
+            {
+                message = "Validation failed",
+                details = new[] { new {
+                    message = hex ? "\"projectId\" must be 24 characters long" : "\"projectId\" must only contain hexadecimal characters",
+                    path = new[] { "projectId" }, type = hex ? "string.length" : "string.hex"
+                } }
+            });
+        }
         var rows = await db.Database.SqlQuery<SnapshotRow>($"""
             SELECT demo.project_id AS "Id", demo.name AS "Name", demo.summary AS "SummaryText",
                 item.number AS "Number", item.title AS "Title", item.type AS "Type", item.status AS "Status",

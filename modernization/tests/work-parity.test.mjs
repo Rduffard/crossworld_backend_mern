@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const candidate = process.env.WORKSHOP_NODE_ROOT;
@@ -16,8 +16,12 @@ const sessionId = account => String(account).padStart(64, '0');
 const psql = process.env.WORKSHOP_PSQL || 'psql';
 
 function query(sql, role = 'reader') {
+  return runSql(['-c', sql], role);
+}
+
+function runSql(args, role) {
   return execFileSync(psql, ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432',
-    '-U', 'workshop_' + role, '-d', 'crossworld_workshop', '-c', sql], {
+    '-U', 'workshop_' + role, '-d', 'crossworld_workshop', ...args], {
     encoding: 'utf8', windowsHide: true, env: { ...process.env, PGPASSWORD: `workshop-${role}-synthetic` },
   }).trim();
 }
@@ -157,6 +161,10 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
   } finally {
     query(`INSERT INTO workshop.membership VALUES ('${projectId}', '${issuer}', '${userId(4)}', 'viewer') ON CONFLICT DO NOTHING;
       INSERT INTO workshop.session VALUES ('${sessionId(4)}', '${issuer}', '${userId(4)}', '2099-01-01T00:00:00Z') ON CONFLICT DO NOTHING`, 'admin');
+    await Project.collection.updateOne({ _id: objectId(projectId) }, { $addToSet: { members: objectId(userId(4)) } });
+    await sessions.updateOne({ _id: sessionId(4) }, {
+      $set: { userId: objectId(userId(4)), expiresAt: new Date('2099-01-01Z') },
+    }, { upsert: true });
   }
 
   const report = JSON.parse(query(`SELECT json_object_agg(type, total) FROM (
@@ -182,13 +190,39 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
   assert.ok(published.demo.every(item => !Object.hasOwn(item, 'description')));
   await comparePublic(`${archivedProjectId}/public`, 404);
   await comparePublic('100000000000000000000099/public', 404);
+  await comparePublic('not-a-project-id/public', 400);
 
   try {
     query(`UPDATE workshop.project SET archived_at = CURRENT_TIMESTAMP WHERE id = '${projectId}'`, 'admin');
     await Project.collection.updateOne({ _id: objectId(projectId) }, { $set: { archivedAt: new Date() } });
     await comparePublic(`${projectId}/public`, 404);
     assert.deepEqual(await comparePublic('demos', 200), []);
+    query(`UPDATE workshop.project SET archived_at = NULL WHERE id = '${projectId}';
+      DELETE FROM workshop.public_project WHERE project_id = '${projectId}';`, 'admin');
+    await Project.collection.updateOne({ _id: objectId(projectId) }, {
+      $set: { visibility: 'private', archivedAt: null }, $unset: { publicDemo: 1 },
+    });
+    await comparePublic(`${projectId}/public`, 404);
+    await compare('member retains private Work access', token(1), 200);
+
+    query(`WITH projects AS (
+      INSERT INTO workshop.project (id, slug, updated_at, revision, access_revision)
+      SELECT '3000000000000000000000' || lpad(n::text, 2, '0'), 'cap-demo-' || n, CURRENT_TIMESTAMP, 0, 0
+      FROM generate_series(1, 21) n RETURNING id
+    ), demos AS (
+      INSERT INTO workshop.public_project SELECT id, 'Cap demo ' || right(id, 2), '' FROM projects RETURNING project_id
+    )
+    INSERT INTO workshop.public_item (project_id, position, number, title, type, status, priority)
+    SELECT project_id, 0, 1, 'Demo task', 'task', 'ready', 'medium' FROM demos`, 'admin');
+    await Project.collection.insertMany(Array.from({ length: 21 }, (_, index) => {
+      const suffix = String(index + 1).padStart(2, '0');
+      return { _id: objectId('3000000000000000000000' + suffix), slug: 'cap-demo-' + suffix,
+        name: 'Cap demo ' + suffix, visibility: 'public', publicDemo: { items: [{ number: 1 }] } };
+    }));
+    const visible = await comparePublic('demos', 200);
+    assert.equal(visible.length, 20);
+    assert.equal(visible.at(-1).name, 'Cap demo 20');
   } finally {
-    query(`UPDATE workshop.project SET archived_at = NULL WHERE id = '${projectId}'`, 'admin');
+    runSql(['-f', fileURLToPath(new URL('../database/091-reset-squash-read.sql', import.meta.url))], 'admin');
   }
 });
