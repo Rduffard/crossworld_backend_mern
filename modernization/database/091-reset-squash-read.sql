@@ -10,7 +10,7 @@ END
 $$;
 
 TRUNCATE workshop.work_edge, workshop.work_item, workshop.membership,
-    workshop.project, workshop.session, workshop.subject;
+    workshop.project, workshop.session, workshop.subject, workshop.public_project, workshop.public_item;
 
 INSERT INTO workshop.subject (issuer, id, name, admitted)
 SELECT 'crossworld-session', lpad(account::text, 24, '0'), name, admitted
@@ -66,5 +66,13 @@ VALUES ('100000000000000000000001', '10000000-0000-4000-8000-000000000004', '100
        ('100000000000000000000001', '10000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000008', 'prerequisite', 0),
        ('100000000000000000000001', '10000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000008', 'revalidation', 0),
        ('100000000000000000000002', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'prerequisite', 0);
+
+INSERT INTO workshop.public_project (project_id, name, summary)
+VALUES ('100000000000000000000001', 'Synthetic public project', 'Explicit demo fixture'),
+       ('100000000000000000000002', 'Synthetic archived project', 'Archived demo fixture');
+INSERT INTO workshop.public_item (project_id, position, number, title, type, status, priority, parent_number, discipline)
+VALUES ('100000000000000000000001', 0, 2, 'Published release title', 'release', 'review', 'high', NULL, NULL),
+       ('100000000000000000000001', 1, 4, 'Published verification title', 'task', 'ready', 'medium', 2, 'qa'),
+       ('100000000000000000000002', 0, 1, 'Archived published title', 'task', 'ready', 'medium', NULL, NULL);
 
 COMMIT;

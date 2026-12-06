@@ -60,7 +60,9 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
     'projects', (SELECT json_agg(project ORDER BY id) FROM workshop.project project),
     'memberships', (SELECT json_agg(membership) FROM workshop.membership membership),
     'items', (SELECT json_agg(item ORDER BY number) FROM workshop.work_item item),
-    'edges', (SELECT json_agg(edge ORDER BY position) FROM workshop.work_edge edge))`));
+    'edges', (SELECT json_agg(edge ORDER BY position) FROM workshop.work_edge edge),
+    'publicProjects', (SELECT json_agg(demo) FROM workshop.public_project demo),
+    'publicItems', (SELECT json_agg(item ORDER BY position) FROM workshop.public_item item))`));
   const objectId = id => new mongoose.Types.ObjectId(id);
   await User.collection.insertMany(fixture.subjects.map(subject => ({
     _id: objectId(subject.id), name: subject.name, email: `${subject.id}@example.invalid`,
@@ -71,9 +73,16 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
   })));
   for (const project of fixture.projects) {
     const membership = fixture.memberships.filter(row => row.project_id === project.id);
+    const publicProject = fixture.publicProjects.find(row => row.project_id === project.id);
+    const publicItems = fixture.publicItems.filter(row => row.project_id === project.id).map(row => ({
+      number: row.number, title: row.title, type: row.type, status: row.status, priority: row.priority,
+      parentNumber: row.parent_number, ...(row.discipline && { discipline: row.discipline }),
+      description: 'Private fields must not leave the published projection',
+    }));
     await Project.collection.insertOne({
-      _id: objectId(project.id), slug: project.slug, name: project.slug, updatedAt: new Date(project.updated_at),
+      _id: objectId(project.id), slug: project.slug, name: publicProject?.name ?? project.slug, updatedAt: new Date(project.updated_at),
       ...(project.archived_at && { archivedAt: new Date(project.archived_at) }),
+      ...(publicProject && { visibility: 'public', publicSummary: publicProject.summary, publicDemo: { items: publicItems } }),
       accessRevision: project.access_revision, owner: objectId(membership.find(row => row.role === 'owner').subject_id),
       members: membership.map(row => objectId(row.subject_id)),
       memberRoles: Object.fromEntries(membership.map(row => [row.subject_id, row.role])),
@@ -154,4 +163,32 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
     SELECT type, count(*) AS total FROM workshop.work_item
     WHERE project_id = '${projectId}' AND archived_at IS NULL AND removed_at IS NULL GROUP BY type) grouped`));
   assert.deepEqual(report, { bug: 1, milestone: 1, release: 1, task: 4 });
+
+  async function comparePublic(path, status) {
+    const [source, target] = await Promise.all([nodeUrl, appUrl].map(url => fetch(url + '/squash/projects/' + path)));
+    assert.equal(source.status, status);
+    assert.equal(target.status, status);
+    assert.equal(target.headers.get('cache-control'), source.headers.get('cache-control'));
+    assert.equal(target.headers.get('vary'), source.headers.get('vary'));
+    const actual = await target.json();
+    assert.deepEqual(actual, await source.json());
+    return actual;
+  }
+
+  assert.deepEqual((await comparePublic('demos', 200)).map(project => project.id), [projectId]);
+  const published = await comparePublic(`${projectId}/public`, 200);
+  assert.deepEqual(published.demo.map(item => item.title), ['Published release title', 'Published verification title']);
+  assert.deepEqual(published.demo.map(item => item.discipline), [undefined, 'qa']);
+  assert.ok(published.demo.every(item => !Object.hasOwn(item, 'description')));
+  await comparePublic(`${archivedProjectId}/public`, 404);
+  await comparePublic('100000000000000000000099/public', 404);
+
+  try {
+    query(`UPDATE workshop.project SET archived_at = CURRENT_TIMESTAMP WHERE id = '${projectId}'`, 'admin');
+    await Project.collection.updateOne({ _id: objectId(projectId) }, { $set: { archivedAt: new Date() } });
+    await comparePublic(`${projectId}/public`, 404);
+    assert.deepEqual(await comparePublic('demos', 200), []);
+  } finally {
+    query(`UPDATE workshop.project SET archived_at = NULL WHERE id = '${projectId}'`, 'admin');
+  }
 });

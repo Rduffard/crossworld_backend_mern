@@ -61,6 +61,7 @@ app.MapGet("/workshop/fixture", async Task<Results<Ok<FixtureResponse>, NotFound
 });
 
 SquashRead.Map(app);
+SquashPublic.Map(app);
 
 app.Run();
 

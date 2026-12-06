@@ -85,7 +85,7 @@ value `workshop-admin-synthetic`. Start that cluster on `127.0.0.1:55432`; creat
 starting, and keep the process scoped to that disposable data directory.
 
 ```sh
-psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/002-squash-read.sql -f database/090-reset-fixture.sql -f database/091-reset-squash-read.sql
+psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/002-squash-read.sql -f database/003-squash-public.sql -f database/090-reset-fixture.sql -f database/091-reset-squash-read.sql
 dotnet restore Workshop.Api --locked-mode
 ASPNETCORE_ENVIRONMENT=Staging dotnet run --project Workshop.Api --no-restore -- --urls http://127.0.0.1:5087
 ```
@@ -147,9 +147,12 @@ list query, `project_id` selects each Work row and each edge array uses the
 the route and session values as query parameters and maps named columns into C#
 records. The staging command log shows the generated parameterized SQL.
 
-This endpoint covers the list read at the revision under test. The shared migration
-matrix tracks the live session authority, legacy tokens, detail and evidence reads,
-public snapshots, client acceptance and the eventual write path.
+The comparison also checks anonymous demo discovery and the public project read.
+The public queries use stored snapshot titles, statuses, hierarchy and QA discipline.
+Project archive state suppresses discovery and direct reads. The public projection
+contains the selected fields only and reads only the snapshot tables and archive
+state. The shared migration matrix tracks live identity, legacy tokens, private
+detail and evidence reads, browser acceptance and the eventual write path.
 
 ## Troubleshooting
 
