@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "dotnet build Workshop.Api/Workshop.Api.csproj --configuration Release -p:RestoreLockedMode=true"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20"
+  }
+}

@@ -64,7 +64,7 @@ The [private detail and attachment revision](https://github.com/Rduffard/crosswo
 
 All four downloadable fixtures matched the database, HTTP response and pinned fixture bytes and SHA-256, including a zero-length file and a Unicode filename. Both stacks supplied download disposition, binary content type, correct length and `nosniff`. The PostgreSQL reader could select evidence and was denied updates. The nine-byte fixture's SHA-256 was `fdc28b11a4cd48831ea8d13f36096bc803678df35375e854aac81872b4bb0bfc`.
 
-Independent source review confirmed the project and item boundary and identified the remaining transport gate. The .NET proof qualifies ordinary GET for detail and attachments. Node Express also sends weak ETags and supports conditional GET and implicit HEAD on those routes. Those behaviors, live identity and browser acceptance remain open under #67. Evidence migration, restore and the write path retain their separate gates.
+Independent source review confirmed the project and item boundary. The differential suite now covers weak ETags, conditional GET and HEAD for detail and attachments. Each server validates its own serialized representation. Live identity and ordinary Squash browser acceptance remain open under #67. Evidence migration and the write path retain their separate gates.
 
 ## PostgreSQL placement evidence
 
@@ -72,4 +72,18 @@ The Home PC rehearsal used native PostgreSQL 17.12 with 1,000 synthetic Work row
 
 A `pg_dump` custom archive of the small parity fixture under the reader role took 0.97 seconds and was 17,162 bytes. Restore into a separate local database and count-and-digest reconciliation of the seven fixture tables took 4.16 seconds total. These values measure the synthetic exercise only.
 
-Neon Free remains the first managed candidate. Its advertised limit is 1 GB per project, 100 CU-hours per project per month and a six-hour provider restore window. Neon reserves IP allow lists for Scale. Complete provider qualification with the same query on a synthetic Neon project, using least-privilege database roles and verified TLS. Measure warm and resumed paths from the intended Google Cloud host, plus independent dump and restore, and compare projected database and evidence capacity with the free quota. Claimable Neon discovery succeeded. The provisioning endpoint returned `502` three times across two US regions, leaving remote measurements, placement acceptance and a cutover decision open. [Neon Free limits](https://neon.com/blog/neon-free-plan-1-gb-per-project) · [Neon security FAQ](https://neon.com/faqs) · [Claimable Neon](https://neon.com/docs/reference/claimable-neon)
+### Hosted sandbox qualification
+
+The existing Neon Free sandbox now hosts a dedicated synthetic `crossworld_workshop` database. The Workshop API used standard Npgsql with verified TLS and the scoped reader role. Readiness, private detail, four allowed roles, anonymous and nonmember denial, invalid and expired tokens, attachment bytes, HEAD, and conditional GET passed against the hosted data. A headless browser read a private detail and its attachment with a synthetic session, and received 401 as a guest. The expanded local differential suite also passed against Node revision `ac0187d243e892f375c9b3344efbf37e31f59732` with per-server weak validators for details and downloads.
+
+| Concurrent Home PC clients | Work list requests | Failures | p50 | p95 |
+| --- | --- | --- | --- | --- |
+| 1 | 10 | 0 | 170 ms | 305 ms |
+| 4 | 40 | 0 | 170 ms | 542 ms |
+| 8 | 80 | 0 | 170 ms | 232 ms |
+
+These are short end-to-end samples from a Home PC API instance to the managed database. Five credential-free, hostname-verified PostgreSQL TLS handshakes from the existing Google Cloud host took 193, 128, 122, 126, and 122 ms. This measures connection setup, with no database authentication or queries. The current Google Cloud host is an e2-micro in us-central1-c with two visible CPUs, 955 MiB of memory and a 30 GB boot disk. A read-only spot check found 520 MiB available memory, 101 MiB in use on swap and 19 GB free. Sustained Google Cloud application workload, coexistence sizing, provider recovery, and actual cost comparison remain open. Browser evidence covers direct API navigation with synthetic identity. Ordinary Squash browser login and the live shared identity authority still require isolated qualification.
+
+The hosted login had SELECT and no INSERT, UPDATE, DELETE or TRUNCATE grants on all 12 Workshop tables. PostgreSQL 18.7 client tools made a 26,092-byte logical dump over verified TLS in 4.061 seconds. Restore into a fresh loopback PostgreSQL 17.12 fixture and reconciliation took 0.698 seconds. All 12 table counts and digests matched. This exercises portable logical recovery. The provider's snapshot and point-in-time restore remain untested.
+
+Neon Free remains the first managed candidate. The earlier accountless provisioning failures were superseded by the owner's existing authenticated sandbox. Measure warm and resumed paths from the intended Google Cloud workload, exercise provider recovery, and compare projected database and evidence capacity with the current free quota before accepting placement. [Neon Free limits](https://neon.com/blog/neon-free-plan-1-gb-per-project) · [Neon security FAQ](https://neon.com/faqs)

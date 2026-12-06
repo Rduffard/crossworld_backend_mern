@@ -66,14 +66,31 @@ to stop the processes and retain the stage database for investigation.
 - The API builds its connection settings from fixed Development/Staging modes.
   `loopback` uses `127.0.0.1:55432`. `compose` uses `workshop-db:5432` on the stage
   network. The database name and read-only role are fixed. A generic Workshop
-  connection-string override fails startup. Other modes and the Production
-  environment also fail startup.
+  connection-string override fails startup in either local mode. The Production
+  environment also fails startup.
 - Compose publishes the API to loopback and keeps the database port private.
-  TLS is disabled inside this disposable topology. Any later remote database
-  qualification requires separately configured TLS and role credentials.
+  TLS is disabled inside this disposable topology.
 - The API executes reads under `workshop_reader`. Database initialization and fixture
   reset use `workshop_admin` only in the disposable stage. The CI role test attempts
   one fixture update and requires PostgreSQL to return `insufficient_privilege`.
+
+### Hosted PostgreSQL qualification
+
+The Neon CLI files in this directory link to the existing BLUEPRINT sandbox.
+Review `neon config plan` before `neon deploy` and confirm that the plan
+preserves the existing PostgreSQL branch and adds no services. The npm
+development packages support the CLI configuration. The API uses EF Core
+and Npgsql directly.
+
+For the synthetic hosted stage use `Workshop__DatabaseMode=hosted` with an
+Npgsql connection string in `ConnectionStrings__Workshop`. Use the sandbox's
+direct database endpoint with `Database=crossworld_workshop`,
+`Username=workshop_reader`, and `SSL Mode=VerifyFull`. Provide the sandbox
+reader password through the process environment. Use a separate bootstrap
+identity to initialize the synthetic schema and fixtures, and assign a fresh
+password to the reader before connecting the API. Keep Neon environment files
+local and ignored. Run `npm run build` with the pinned SDK, then exercise the
+readiness and parity tests against the hosted stage.
 
 ## Native verification when Docker Engine is unavailable
 

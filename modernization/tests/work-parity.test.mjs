@@ -125,10 +125,10 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
   const token = (account, options = {}, sid = sessionId(account)) => jwt.sign({ _id: userId(account), sid }, signingKey,
     { issuer, audience: 'api', expiresIn: 300, ...options });
   const nodeUrl = 'http://127.0.0.1:' + server.address().port;
-  async function privateResponses(label, auth, status, id, suffix, extraHeaders = {}) {
+  async function privateResponses(label, auth, status, id, suffix, extraHeaders = {}, method = 'GET') {
     const path = '/squash/projects/' + id + '/work' + suffix;
     const headers = { ...(auth && { Authorization: 'Bearer ' + auth }), ...extraHeaders };
-    const [source, target] = await Promise.all([nodeUrl, appUrl].map(url => fetch(url + path, { headers, cache: 'force-cache' })));
+    const [source, target] = await Promise.all([nodeUrl, appUrl].map(url => fetch(url + path, { method, headers, cache: 'force-cache' })));
     assert.equal(source.status, status, label + ' Node status');
     assert.equal(target.status, status, label + ' .NET status');
     const headersToCompare = ['cache-control', 'vary'];
@@ -190,6 +190,21 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
 
   const detail = '/' + workId(3);
   const download = attachmentPath(3, 1);
+  for (const suffix of ['/' + workId(3), download]) {
+    const gets = await privateResponses('representation validators', token(1), 200, projectId, suffix);
+    const heads = await privateResponses('HEAD', token(1), 200, projectId, suffix, {}, 'HEAD');
+    for (const [index, url] of [nodeUrl, appUrl].entries()) {
+      const tag = gets[index].headers.get('etag');
+      assert.match(tag, /^W\//u);
+      assert.equal(heads[index].headers.get('etag'), tag);
+      assert.equal(await heads[index].text(), '');
+      const conditioned = await fetch(url + '/squash/projects/' + projectId + '/work' + suffix, {
+        headers: { Authorization: 'Bearer ' + token(1), 'If-None-Match': tag }, cache: 'force-cache',
+      });
+      assert.equal(conditioned.status, 304);
+      await gets[index].body.cancel();
+    }
+  }
   for (const [account, role] of [[1, 'owner'], [2, 'worker'], [3, 'qa'], [4, 'viewer']]) {
     const { body } = await compare(role + ' private detail', token(account), 200, projectId, {}, detail);
     assert.deepEqual(body.comments.map(comment => comment.text), ['Evidence reviewed.', 'Preserve the exact bytes.']);

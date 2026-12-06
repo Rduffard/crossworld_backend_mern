@@ -1,2 +1,5 @@
 bin/
 obj/
+.neon
+node_modules/
+.env*

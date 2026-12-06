@@ -37,9 +37,9 @@ internal static class SquashRead
         var work = app.MapGroup("/squash/projects/{projectId}/work");
         work.MapGet("", (string projectId, HttpContext context, WorkshopDatabase db, CancellationToken cancellationToken) =>
             ReadWork(projectId, null, null, context, db, cancellationToken));
-        work.MapGet("/{itemId}", (string projectId, string itemId, HttpContext context, WorkshopDatabase db, CancellationToken cancellationToken) =>
+        work.MapMethods("/{itemId}", ["GET", "HEAD"], (string projectId, string itemId, HttpContext context, WorkshopDatabase db, CancellationToken cancellationToken) =>
             ReadWork(projectId, itemId, null, context, db, cancellationToken));
-        work.MapGet("/{itemId}/attachments/{attachmentId}", ReadWork);
+        work.MapMethods("/{itemId}/attachments/{attachmentId}", ["GET", "HEAD"], ReadWork);
     }
 
     private static async Task<IResult> ReadWork(string projectId, string? itemId, string? attachmentId, HttpContext context, WorkshopDatabase db,
@@ -152,7 +152,8 @@ internal static class SquashRead
             """).ToArrayAsync(cancellationToken);
         detail["comments"] = new JsonArray(history.Where(row => row.Kind == "comment").Select(row => JsonNode.Parse(row.Record)).ToArray());
         detail["activity"] = new JsonArray(history.Where(row => row.Kind == "activity").Select(row => JsonNode.Parse(row.Record)).ToArray());
-        return Results.Ok(detail);
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(detail);
+        return Results.Bytes(bytes, "application/json; charset=utf-8", entityTag: WeakEntityTag(bytes));
     }
 
     private static async Task<IResult> ReadAttachment(string projectId, Guid itemId, string attachmentId,
@@ -173,7 +174,15 @@ internal static class SquashRead
         if (file.Content is null) return Error(404, "Attachment not found");
 
         response.Headers["X-Content-Type-Options"] = "nosniff";
-        return Results.File(file.Content, "application/octet-stream", Path.GetFileName(file.Name));
+        return Results.File(file.Content, "application/octet-stream", Path.GetFileName(file.Name),
+            entityTag: WeakEntityTag(file.Content));
+    }
+
+    private static Microsoft.Net.Http.Headers.EntityTagHeaderValue WeakEntityTag(byte[] value)
+    {
+        // Express uses SHA-1 as a representation validator, independent of authentication.
+        var digest = Convert.ToBase64String(System.Security.Cryptography.SHA1.HashData(value))[..27];
+        return new($"\"{value.Length:x}-{digest}\"", isWeak: true);
     }
 
     private static bool TryWorkId(string value, out Guid id) => Guid.TryParseExact(value, "D", out id) && value == id.ToString("D");
