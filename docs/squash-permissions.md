@@ -16,7 +16,7 @@ on protected direct project paths. Unauthenticated protected requests receive
 | Method and path | Owner | Worker | QA reviewer | Viewer | No project role |
 | --- | --- | --- | --- | --- | --- |
 | GET /projects | Own or member projects only | Same | Same | Same | Own or member projects only |
-| POST /projects | Any signed-in account can become owner of a new private project | Same | Same | Same | Same, signed-in only |
+| POST /projects | Any admitted signed-in account can become owner of a new private project | Same | Same | Same | Same, if admitted |
 | GET P | Read | Read | Read | Read | Denied |
 | PATCH P | Configure project | Denied | Denied | Denied | Denied |
 | GET P/public | Public projection if published | Same | Same | Same | Same, including anonymous |
@@ -37,6 +37,8 @@ Workers cannot change assignees, discipline, type, hierarchy,
 prerequisites or planned dates on existing work. QA and owners record bug
 validation. Recorded implementation determines self-verification or
 independent QA attribution. Membership changes preserve historical assignees.
+Viewers are excluded from new actionable assignments. Assignments retained
+after a role change remain visible for an owner to resolve.
 
 ## Publication and existing records
 

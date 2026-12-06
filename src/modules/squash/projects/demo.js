@@ -3,7 +3,7 @@ const { access, permit, expose } = require("../access");
 const transaction = require("../work/transaction");
 const Project = require("./model");
 const { Graph } = require("../work/model");
-const { projectWork } = require("../work/graph");
+const { planningTypes, projectWork } = require("../work/graph");
 const BadRequestError = require("../../../core/errors/bad-request-error");
 const ConflictError = require("../../../core/errors/conflict-error");
 
@@ -37,7 +37,8 @@ async function publish(req, res) {
     const items = selected.map(([, item]) => {
       const parent = byId.get(item.parentId);
       return { number: item.number, title: item.title, type: item.type,
-        status: item.complete ? "done" : item.status, priority: item.priority, parentNumber: parent?.number || null };
+        status: item.complete ? "done" : item.status, priority: item.priority, parentNumber: parent?.number || null,
+        ...(item.discipline === "qa" && item.type !== "bug" && !planningTypes.has(item.type) && { discipline: "qa" }) };
     });
     const at = new Date();
     const field = items.length ? { $set: { publicDemo: { itemIds: value.itemIds, items, publishedAt: at } } }

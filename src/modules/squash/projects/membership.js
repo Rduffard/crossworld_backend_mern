@@ -108,7 +108,7 @@ async function publicProject(req, res) {
   const project = await Project.findOne({ _id: req.params.projectId, visibility: "public", archivedAt: null }, "name publicSummary publicDemo.items").lean();
   if (!project) throw new NotFoundError("Project not found");
   res.set("Cache-Control", "no-store");
-  const publicFields = ["number", "title", "type", "status", "priority", "parentNumber"];
+  const publicFields = ["number", "title", "type", "status", "priority", "parentNumber", "discipline"];
   const demo = project.publicDemo?.items?.map(item => Object.fromEntries(publicFields.map(field => [field, item[field]])));
   res.send({ id: String(project._id), name: project.name, summary: project.publicSummary || "",
     ...(demo?.length && { demo }) });

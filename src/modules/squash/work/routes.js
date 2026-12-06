@@ -2,7 +2,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const router = require("express").Router({ mergeParams: true });
 const { Joi } = require("celebrate");
 const multer = require("multer");
-const auth = require("../../../core/middleware/auth");
+const { squashAuth: auth } = require("../admission");
 const BadRequestError = require("../../../core/errors/bad-request-error");
 const ForbiddenError = require("../../../core/errors/forbidden-error");
 const ConflictError = require("../../../core/errors/conflict-error");
@@ -101,14 +101,25 @@ function memberIds(project) {
   return new Set([project.owner, ...project.members].map(String).filter(id => roleFor(project, id)));
 }
 
-function validateAssignment(project, id) {
-  if (id && !memberIds(project).has(id)) throw new BadRequestError("Assignee must be a project member");
+function validateAssignment(project, id, type) {
+  if (!id) return;
+  const role = roleFor(project, id);
+  if (!role) throw new BadRequestError("Assignee must be a project member");
+  if (role === "viewer" && !planningTypes.has(type)) {
+    throw new BadRequestError("Viewers cannot be assigned actionable work");
+  }
 }
 
 function findItem(items, id) {
   const item = items.find(entry => entry.id === id);
   if (!item || item.removedAt) throw new NotFoundError("Work item not found");
   return item;
+}
+
+function requireUnblockedStart(items, item) {
+  if (findItem(projectWork(items).items, item.id).waitingOn.length) {
+    throw new ConflictError("Complete the prerequisites before starting work.");
+  }
 }
 
 function requireCompletion(items, item, revalidate = false) {
@@ -212,7 +223,7 @@ registerLifecycle(router, { parse, mutate, projectTransaction, event, itemId, fi
 router.get("/", async (req, res) => {
   const graph = await Graph.findById(req.project._id).lean();
   const actorId = String(req.user._id);
-  const etag = `"squash-work-v3-${actorId}-${req.project._id}-${graph?.revision || 0}-${req.project.updatedAt.getTime()}"`;
+  const etag = `"squash-work-v4-${actorId}-${req.project._id}-${graph?.revision || 0}-${req.project.updatedAt.getTime()}"`;
   res.vary("Authorization");
   res.set("ETag", etag);
   if (req.fresh) return res.sendStatus(304);
@@ -225,7 +236,10 @@ router.get("/", async (req, res) => {
     accessRevision: req.project.accessRevision || 0,
     canAddMembers: req.projectRole === "owner",
     role: req.projectRole,
-    people: people.map(person => ({ id: String(person._id), name: person.name })),
+    people: people.map(person => ({
+      id: String(person._id), name: person.name,
+      canTakeAssignments: roleFor(req.project, person._id) !== "viewer",
+    })),
   });
 });
 
@@ -258,7 +272,7 @@ router.post("/", async (req, res) => {
     if (input.type === "bug" && (input.status !== "backlog" || input.implementationRevision || input.implementationEvidence)) {
       throw new BadRequestError("New bugs start in Open / Triage.");
     }
-    validateAssignment(req.project, input.assigneeId);
+    validateAssignment(req.project, input.assigneeId, input.type);
     const id = randomUUID();
     const created = {
       ...event(req, "created"),
@@ -272,7 +286,10 @@ router.post("/", async (req, res) => {
     items.push(item);
     if (key) createOperations.push({ key, actorId, hash, itemId: id, expiresAt: now + retentionMs });
     return item;
-  }, (items, item) => { if (item.status === "done") requireCompletion(items, item); });
+  }, (items, item) => {
+    if (item.status === "in_progress") requireUnblockedStart(items, item);
+    if (item.status === "done") requireCompletion(items, item);
+  });
   res.status(201).send(result);
 });
 
@@ -295,6 +312,7 @@ router.patch("/:id", async (req, res) => {
     revalidate: Joi.boolean().valid(true),
     version: Joi.number().integer().positive().required(),
   }).min(2), req.body);
+  let starting;
   let completing;
   const result = await editGraph(req, action, items => {
     const item = ensureActive(findItem(items, req.params.id));
@@ -314,7 +332,12 @@ router.patch("/:id", async (req, res) => {
       }
     }
     if (version !== item.version) throw new ConflictError("This item changed. Refresh before editing it again.");
-    if ("assigneeId" in input && input.assigneeId !== item.assigneeId) validateAssignment(req.project, input.assigneeId);
+    const proposed = { ...item, ...input };
+    if (proposed.assigneeId !== item.assigneeId ||
+        (planningTypes.has(item.type) && !planningTypes.has(proposed.type))) {
+      validateAssignment(req.project, proposed.assigneeId, proposed.type);
+    }
+    starting = proposed.status !== item.status && ["in_progress", "in_qa"].includes(proposed.status);
     completing = item.status !== "done" && input.status === "done";
     if (revalidate) {
       if (Object.keys(input).length || item.status !== "done" || !item.revalidationIds?.length) {
@@ -325,7 +348,7 @@ router.patch("/:id", async (req, res) => {
       item.activity.push(entry);
       return item;
     }
-    validateTicket({ ...item, ...input });
+    validateTicket(proposed);
     if ("type" in input && (item.type === "bug") !== (input.type === "bug")) {
       throw new ConflictError("Bug records keep their ticket type.");
     }
@@ -338,9 +361,6 @@ router.patch("/:id", async (req, res) => {
           throw new BadRequestError("Record the implementation revision and evidence before QA.");
         }
         if (input.status === "in_qa") permit(req.projectRole, "reviewDefect");
-      }
-      if (["in_progress", "in_qa"].includes(input.status) && findItem(projectWork(items).items, item.id).waitingOn.length) {
-        throw new ConflictError("Complete the prerequisites before starting work.");
       }
     }
     if ((implementationRevision || implementationEvidence) &&
@@ -360,7 +380,10 @@ router.patch("/:id", async (req, res) => {
       }));
     }
     return item;
-  }, (items, item) => { if (completing || revalidate) requireCompletion(items, item, revalidate); });
+  }, (items, item) => {
+    if (starting) requireUnblockedStart(items, item);
+    if (completing || revalidate) requireCompletion(items, item, revalidate);
+  });
   res.send(result);
 });
 

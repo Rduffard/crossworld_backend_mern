@@ -47,6 +47,12 @@ test("Squash role isolation, publication, revocation and independent QA", async 
   const signup = name => json("/auth/signup", { method: "POST", status: 201,
     body: { name, email: name.toLowerCase() + "@example.com", password: "Disposable-fixture-password" } });
   const users = await Promise.all(["Owner", "Worker", "Reviewer", "Viewer", "Outsider"].map(signup));
+  const priorAdmission = process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
+  t.after(() => {
+    if (priorAdmission === undefined) delete process.env.SQUASH_ADMISSION_ACCOUNT_IDS;
+    else process.env.SQUASH_ADMISSION_ACCOUNT_IDS = priorAdmission;
+  });
+  process.env.SQUASH_ADMISSION_ACCOUNT_IDS = users.map(user => user._id).join(",");
   const [owner, worker, reviewer, viewer, outsider] = users.map(user =>
     jwt.sign({ _id: user._id }, JWT_SECRET, { expiresIn: "7d" }));
   const login = (name, origin) => call("/auth/signin", { method: "POST",
@@ -103,6 +109,13 @@ test("Squash role isolation, publication, revocation and independent QA", async 
   await call(work + "/" + unassigned.id, { token: worker, method: "PATCH",
     body: { version: unassigned.version, status: "in_progress" }, status: 403 });
   await call(itemPath, { token: worker, method: "PATCH", body: { version: item.version, assigneeId: users[3]._id }, status: 403 });
+  await call(work, { token: owner, method: "POST",
+    body: { title: "Viewer assignment", assigneeId: users[3]._id }, status: 400 });
+  const original = await json(itemPath, { token: owner });
+  await call(itemPath, { token: owner, method: "PATCH",
+    body: { version: item.version, assigneeId: users[3]._id, title: "Should not be written" }, status: 400 });
+  assert.deepEqual(await json(itemPath, { token: owner }), original);
+  assert.equal((await json(work, { token: owner })).people.find(person => person.id === users[3]._id).canTakeAssignments, false);
   await json(itemPath, { token: worker, method: "PATCH",
     body: { version: item.version, status: "in_progress" } });
   const comment = { method: "POST", body: { text: "Fixture evidence" } };
@@ -129,9 +142,11 @@ test("Squash role isolation, publication, revocation and independent QA", async 
   const defectPath = work + "/" + defect.id;
   const transition = (token, status, version, fields = {}) => json(defectPath, { token, method: "PATCH",
     body: { version, status, ...fields } });
-  const ready = await transition(reviewer, "ready", defect.version);
-  const active = await transition(owner, "in_progress", ready.version);
-  const forQA = await transition(owner, "review", active.version, {
+  const assigned = await json(defectPath, { token: owner, method: "PATCH",
+    body: { version: defect.version, assigneeId: users[1]._id } });
+  const ready = await transition(reviewer, "ready", assigned.version);
+  const active = await transition(worker, "in_progress", ready.version);
+  const forQA = await transition(worker, "review", active.version, {
     implementationRevision: "revision-1", implementationEvidence: "Correction and regression test",
   });
   const inQA = await transition(reviewer, "in_qa", forQA.version);
@@ -141,6 +156,7 @@ test("Squash role isolation, publication, revocation and independent QA", async 
   await call(verification, { token: outsider, method: "POST", body: result, status: 404 });
   await call(verification, { token: viewer, method: "POST", body: result, status: 403 });
   const closed = await json(verification, { token: reviewer, method: "POST", body: result });
+  assert.equal(closed.assigneeId, users[1]._id);
   assert.equal(closed.activity.find(entry => entry.type === "verification_recorded").method, "independent_qa");
   await call(bugs, { token: outsider, status: 404 });
   await call(bugs, { token: reviewer, status: 404 });
@@ -153,6 +169,16 @@ test("Squash role isolation, publication, revocation and independent QA", async 
   await publish(owner, { visibility: "public" }, 400);
   await publish(owner, { visibility: "public", confirmed: true, publicSummary: "Published only" }, 200);
   assert.deepEqual(await json(publicUrl), { id: project._id, name: project.name, summary: "Published only" });
+  const unadmitted = await signup("Unadmitted");
+  const unadmittedToken = (await (await login("unadmitted")).json()).token;
+  assert.ok(unadmitted._id && unadmittedToken);
+  assert.equal((await json(projects, { token: unadmittedToken, status: 403 })).code, "squash_admission_required");
+  await call(projects, { token: unadmittedToken, method: "POST",
+    body: { name: "Unadmitted project" }, status: 403 });
+  await call(work, { token: unadmittedToken, status: 403 });
+  await call(download, { token: unadmittedToken, status: 403 });
+  await call(projects + "/invitations/accept", { token: unadmittedToken, method: "POST", body: {}, status: 403 });
+  assert.deepEqual(await json(publicUrl, { token: unadmittedToken }), await json(publicUrl));
   assert.deepEqual(await json(projects, { token: outsider }), []);
   await call(work, { status: 401 });
   await call(download, { token: outsider, status: 404 });

@@ -68,19 +68,13 @@ function groupChildren(items) {
 
 function completionGraph(items, byId) {
   const children = groupChildren(items);
-  const defects = new Map();
-  for (const item of items) {
-    if (!item.testingTaskId || item.archivedAt || item.removedAt || item.status === "rejected") continue;
-    if (!defects.has(item.testingTaskId)) defects.set(item.testingTaskId, []);
-    defects.get(item.testingTaskId).push(item.id);
-  }
   const scope = new Map();
   const applicable = new Map();
   const dependencies = new Map();
   for (const item of items) {
     const entries = children.get(item.id) || [];
     scope.set(item.id, entries);
-    const prerequisites = new Set(defects.get(item.id));
+    const prerequisites = new Set();
     for (let ancestor = item; ancestor; ancestor = byId.get(ancestor.parentId)) {
       for (const id of ancestor.prerequisiteIds) prerequisites.add(id);
     }

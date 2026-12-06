@@ -1,6 +1,6 @@
 const router = require("express").Router();
 
-const auth = require("../../../core/middleware/auth");
+const { squashAuth: auth } = require("../admission");
 const {
   validateCreateProject,
   validateProjectIdParam,

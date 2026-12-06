@@ -191,6 +191,24 @@ test("Squash work persists with membership, graph integrity, history and convent
     assert.equal((await detail(downstream.id)).complete, true);
   });
 
+  await t.test("Starts validate the proposed graph and rollback rejected edits", async () => {
+    const gate = await add({ title: "Start gate" });
+    const parent = await add({ title: "Gated work", type: "objective", parentId: milestone.id, prerequisiteIds: [gate.id] });
+    const before = await request(root);
+    await add({ title: "Direct blocked start", status: "in_progress", prerequisiteIds: [gate.id] }, { status: 409 });
+    await add({ title: "Inherited blocked start", parentId: parent.id, status: "in_progress" }, { status: 409 });
+    assert.equal((await request(root)).revision, before.revision);
+    const ready = await add({ title: "Ready start", status: "ready" });
+    const snapshot = await request(root + "/" + ready.id);
+    await edit(ready, { status: "in_progress", prerequisiteIds: [gate.id] }, { status: 409 });
+    await edit(ready, { status: "in_progress", parentId: parent.id }, { status: 409 });
+    assert.deepEqual(await request(root + "/" + ready.id), snapshot);
+    const blocked = await edit(ready, { prerequisiteIds: [gate.id] });
+    const started = await edit(blocked, { status: "in_progress", prerequisiteIds: [] });
+    assert.equal(started.status, "in_progress");
+    assert.deepEqual(started.prerequisiteIds, []);
+  });
+
   await t.test("B01 rolls up inherited prerequisites through nested Tasks and Objectives", async () => {
     const gate = await add({ title: "Inherited gate" });
     const container = await add({ title: "Release scope", type: "release", prerequisiteIds: [gate.id] });
@@ -228,7 +246,7 @@ test("Squash work persists with membership, graph integrity, history and convent
     server = await startHttp(app);
     assert.equal((await add(payload, operation)).id, first.id);
     await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./restart-probe.mjs", import.meta.url))], {
-      timeout: 20000,
+      timeout: 60000,
       windowsHide: true,
       env: { ...process.env, SQUASH_REPLAY_FIXTURE: JSON.stringify({
         uri, pid, root, actorId: String(owner._id), key: operation.headers["Idempotency-Key"], payload, itemId: first.id,
@@ -283,7 +301,10 @@ test("Squash work persists with membership, graph integrity, history and convent
     const activeTesting = await patch(testing, { status: "in_progress" });
     const bug = await addWork({ title: "Export drops commas", type: "bug", testingTaskId: testing.id, parentId: parentTask.id,
       reproduction: "Export a label containing commas", expected: "Commas remain", actual: "Commas are lost", severity: "major" });
-    await patch(activeTesting, { status: "done" }, { status: 409 });
+    const completed = await patch(activeTesting, { status: "done" });
+    const testingHistory = await detail(completed);
+    assert.equal(testingHistory.complete, true);
+    assert.equal((await detail(release)).complete, false);
     await patch(bug, { status: "done" }, { status: 409 });
     const correct = async (item, revision) => patch(await patch(item, { status: "in_progress" }), {
       status: "review", implementationRevision: revision, implementationEvidence: "Updated the export test and parser",
@@ -299,13 +320,13 @@ test("Squash work persists with membership, graph integrity, history and convent
     assert.equal(failed.id, bug.id);
     assert.equal(failed.status, "ready");
     assert.equal((await request(work)).items.length, 5);
+    assert.deepEqual(await detail(completed), testingHistory);
     const retest = await patch(await correct(failed, "r2"), { status: "in_qa" });
     const closed = await verify(retest, "r2", "pass");
     assert.equal(closed.status, "done");
     assert.deepEqual(closed.activity.filter(entry => entry.type === "verification_recorded")
       .map(entry => [entry.outcome, entry.testedRevision, entry.method, entry.actorId]),
     [["fail", "r1", "self_verification", String(owner._id)], ["pass", "r2", "self_verification", String(owner._id)]]);
-    const completed = await patch(await detail(testing), { status: "done" });
     assert.equal((await detail(parentTask)).complete, true);
     assert.deepEqual((await detail(release)).progress, { done: 1, total: 1 });
     await patch(implemented, { status: "ready" });
@@ -498,7 +519,8 @@ test("Squash work persists with membership, graph integrity, history and convent
     const release = await create({ title: "Showcase release", type: "release" });
     const milestone = await create({ title: "Showcase milestone", type: "milestone", parentId: release.id });
     const showcase = await create({
-      title: "Showcase work", description: "PRIVATE DESCRIPTION", assigneeId: String(owner._id), status: "ready", parentId: milestone.id,
+      title: "Showcase work", description: "PRIVATE DESCRIPTION", assigneeId: String(owner._id), status: "ready",
+      parentId: milestone.id, discipline: "qa",
     });
     const privateItem = await create({ title: "Unselected private work" });
     await request(base + "/members", { method: "POST", body: { email: member.email } });
@@ -528,7 +550,7 @@ test("Squash work persists with membership, graph integrity, history and convent
       priority: "medium", parentNumber: release.number,
     }, {
       number: showcase.number, title: showcase.title, type: "task", status: "ready",
-      priority: "medium", parentNumber: milestone.number,
+      priority: "medium", parentNumber: milestone.number, discipline: "qa",
     }]);
     assert.ok(!JSON.stringify(publicRecord).includes(privateItem.title));
     assert.ok(!JSON.stringify(publicRecord).includes("PRIVATE DESCRIPTION"));

@@ -22,8 +22,9 @@ An actionable ticket is complete when its status, prerequisites and child
 work allow it. Project, release, milestone and objective rollups count the first
 actionable ticket on a branch once. Each parent shows its own child progress.
 Empty planning scopes contribute
-zero units. Linked bugs block testing completion until QA closes or rejects
-them. Deferral leaves the bug open. Cycles are rejected.
+zero units. A linked bug records a QA finding and follows its own lifecycle.
+Use explicit prerequisites for required sequencing or gating. Cycles are
+rejected. Existing revalidation events are retained.
 
 A blocked new Done transition returns 409 with prerequisite names. Reopening
 a prerequisite leaves dependent historical Done records and evidence intact,
@@ -34,6 +35,10 @@ Work Tree and Kanban distinguish verified completion from historical Done.
 Existing stored statuses and history are preserved. Older inconsistent
 Done records can be surfaced by reads and flagged during subsequent normal
 graph writes, without a bulk migration.
+
+When creating In Progress work or entering In Progress or In QA, the API
+checks prerequisites against the proposed graph, including new direct or
+inherited edges. A rejected start leaves the ticket and project graph unchanged.
 
 ## Ticket creation
 
@@ -53,6 +58,17 @@ recovers it when opening New item after reload, and stops offering a safe
 replay after the known window has elapsed.
 
 ## Deploy and rollback
+
+Before activating a backend with restricted Squash admission, configure
+`SQUASH_ADMISSION_ACCOUNT_IDS` in the existing runtime environment with the
+owner-approved comma-separated Crossworld account IDs. In production, an
+absent or empty list denies authenticated Squash access. Confirm the owner,
+existing collaborators and permitted integration accounts against the list
+before activation. Deployment validates the list format before stopping the
+existing runtime. Test admission and denial, project membership, shared
+sign-in, and logged-out demo access on the candidate before production use.
+The configuration applies to the Squash API. It does not change shared account
+registration or other applications.
 
 1. Release the backend via its main-branch CI and Deploy Backend workflows.
    Match the successful run SHA to the `X-Crossworld-Revision` header on
@@ -88,6 +104,30 @@ POST `/:id/verification` with `version`, `operationId` (UUIDv4),
 returns it to Ready for Dev. QA testing tasks can record verification with
 no status change. Retry an ambiguous submission with the same payload and
 operation ID.
+
+### Disposable verification
+
+Use one disposable project and four admitted Crossworld accounts. The owner
+first exercises the solo workflow, then assigns Engineering to the Worker and
+testing to the QA reviewer. The Viewer checks read access and write denial.
+Use a fifth registered account outside the admission list, plus an anonymous
+browser context, to check authenticated denial and public demo access. Check
+project isolation separately by using an admitted account with no membership
+in a private fixture project.
+
+Use ordinary project membership to grant roles. For a hosted candidate, the
+owner approves the account IDs for admission and grants the disposable project
+roles. Run acceptance in a separate reviewer session against the exact
+candidate revisions. Record the actor, environment, tested revision, outcomes
+and evidence on the ordinary tickets.
+
+### Historical records
+
+The Squash roadmap's #1, Phase 1 Baseline Audit, records the audit dated
+December 3, 2026. Its source documents and evidence directory are referenced
+on #1. It has no delivery units. FOUNDATION #2 and WORKSPACE #3 retain their
+original tickets, evidence and acceptance comments. Their completion comes
+from their effective delivery rollups.
 
 ## Canonical ticket cutover
 
