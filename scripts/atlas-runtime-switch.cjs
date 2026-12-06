@@ -43,7 +43,9 @@ async function localHealth(revision) {
     try {
       const response = await fetch("http://127.0.0.1:3001/healthz", { signal: AbortSignal.timeout(2500) });
       if (response.ok && await response.text() === "OK" && response.headers.get("x-crossworld-revision") === revision) return;
-    } catch {}
+    } catch {
+      // The listener can be unavailable while PM2 starts the replacement.
+    }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }
   throw new Error("Expected local API revision did not recover");
