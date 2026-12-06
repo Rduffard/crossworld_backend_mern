@@ -16,7 +16,7 @@ const {
 const { bootstrapCreativeCommunity } = require("./modules/community/services/bootstrapCreativeCommunity");
 
 const connectDB = require("./config/db");
-const { PORT } = require("./config/env");
+const { PORT, BACKEND_BIND_HOST } = require("./config/env");
 
 const app = express();
 const server = http.createServer(app);
@@ -61,7 +61,7 @@ app.use(errorHandler);
 registerCommunitySockets(io);
 
 // server
-server.listen(PORT, () => {
+server.listen(PORT, BACKEND_BIND_HOST, () => {
   console.log(`Server running on port ${PORT}`);
 });
 

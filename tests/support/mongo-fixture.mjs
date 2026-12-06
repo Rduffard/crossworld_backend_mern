@@ -101,6 +101,13 @@ export async function startTestMongo(t, { authenticated = false } = {}) {
       }
       try {
         if (authenticated && !createdAdmin) {
+          if (initializing) {
+            const startup = await readFile(logPath, 'utf8').catch(() => '');
+            if (!startup.includes('"msg":"Waiting for connections"') || child.exitCode !== null || child.signalCode !== null) {
+              await delay(200);
+              continue;
+            }
+          }
           const bootstrap = new MongoClient(uri, { serverSelectionTimeoutMS: 500, connectTimeoutMS: 500 });
           try {
             const admin = bootstrap.db('admin');

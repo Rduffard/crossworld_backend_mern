@@ -238,6 +238,8 @@ test('Atlas runtime role preserves app operations and denies unrelated data and 
       t.diagnostic('Synthetic recovery point ' + recovery.recoveredAt + ', elapsed through app checks ' +
         Math.round(performance.now() - recovery.started) + ' ms, reconciled ' + recovery.collections +
         ' collections, ' + recovery.documents + ' documents and ' + recovery.indexes + ' index definitions');
+    } else {
+      t.diagnostic('Archive restore requires CW_SAFEGUARD_MONGO_TOOLS and was not exercised.');
     }
     await request('/auth/session/logout', 204, { method: 'POST', headers: { origin, cookie: owner.cookie } });
     await request('/auth/session', 401, { headers: { origin, cookie: owner.cookie } });

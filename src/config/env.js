@@ -3,6 +3,7 @@ require("dotenv").config({ quiet: true });
 const developmentSecret = "super-strong-secret";
 const {
   PORT = 3001,
+  BACKEND_BIND_HOST = process.env.NODE_ENV === "production" ? "127.0.0.1" : undefined,
   DB_URI = "mongodb://127.0.0.1:27017/crossworld",
   JWT_SECRET = developmentSecret,
 } = process.env;
@@ -13,4 +14,4 @@ if (process.env.NODE_ENV === "production" &&
   throw new Error("Production requires a strong JWT signing secret.");
 }
 
-module.exports = { PORT, DB_URI, JWT_SECRET };
+module.exports = { PORT, BACKEND_BIND_HOST, DB_URI, JWT_SECRET };
