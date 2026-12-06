@@ -1,6 +1,8 @@
 # Atlas runtime credential containment
 
-Platform [#46](https://squash.crossworldcreative.com/projects/crossworld-platform/tickets/46) tracks replacement of the Atlas administrator credential currently assigned to the shared backend. Production rotation requires owner authorization and an Atlas database access operator and Google Cloud host operator. The credential change can proceed independently of the PostgreSQL migration.
+Platform [#46](https://squash.crossworldcreative.com/projects/crossworld-platform/tickets/46) tracks the shared backend's Atlas administrator credential replacement. Production rotation requires owner authorization and an Atlas database access operator and Google Cloud host operator. Keep the live credential procedure available for future changes.
+
+The December 6, 2026 rotation started from the recovery checkpoint verified at 04:26:20 UTC. The API activated the scoped role at revision `7fb2ce8242709fee0b8e131e0a655e2e959d49af`. Hosted sign-in, admitted Squash access, protected evidence bytes, guest and outsider denial, Community, Archipelago, Socket.IO, the authorized owner client and Lifeline status passed. Atlas recorded removal of the old principal at 04:27:54 UTC in event `6b14e44a21fe6b7b78c56e93`. A fresh connection under that identity was rejected. PM2 recovery metadata and the subsequent cold start of backend `ac0187d243e892f375c9b3344efbf37e31f59732` confirmed the scoped identity remained active.
 
 ## Runtime grant
 
