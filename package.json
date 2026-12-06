@@ -28,11 +28,19 @@
     "express": "^5.2.1",
     "express-winston": "^4.2.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.20.2",
-    "multer": "^2.0.2",
+    "mongoose": "^8.24.12",
+    "multer": "^2.5.0",
     "socket.io": "^4.8.1",
     "validator": "^13.15.26",
     "winston": "^3.19.0"
+  },
+  "overrides": {
+    "express": {
+      "body-parser": "^2.4.0"
+    },
+    "socket.io": {
+      "engine.io": "^6.6.13"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
