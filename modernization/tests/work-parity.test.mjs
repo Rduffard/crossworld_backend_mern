@@ -79,7 +79,8 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
       memberRoles: Object.fromEntries(membership.map(row => [row.subject_id, row.role])),
     });
     const items = fixture.items.filter(row => row.project_id === project.id).map(row => {
-      const edges = kind => fixture.edges.filter(edge => edge.item_id === row.id && edge.kind === kind).map(edge => edge.target_id);
+      const edges = kind => fixture.edges.filter(edge =>
+        edge.project_id === row.project_id && edge.item_id === row.id && edge.kind === kind).map(edge => edge.target_id);
       return {
         ...row.fields, id: row.id, number: row.number, title: row.title, type: row.type, status: row.status,
         parentId: row.parent_id, ...(row.testing_task_id && { testingTaskId: row.testing_task_id }),
@@ -128,7 +129,9 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
     const { body } = await compare(role, token(account), 200);
     assert.equal(body.role, role);
   }
-  await compare('archived owner read', token(1), 200, archivedProjectId);
+  const archived = await compare('archived owner read', token(1), 200, archivedProjectId);
+  assert.deepEqual(archived.body.items.map(item => item.title), ['Archived project work 1', 'Archived project work 2']);
+  assert.deepEqual(archived.body.items[1].waitingOn, [archived.body.items[0].id]);
   await compare('cross-project denial', token(2), 404, archivedProjectId);
   await compare('conditional owner read', token(1), 304, projectId, { 'If-None-Match': owner.etag });
   await compare('different actor ETag', token(4), 200, projectId, { 'If-None-Match': owner.etag });

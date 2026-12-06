@@ -54,9 +54,17 @@ SELECT '100000000000000000000001', ('10000000-0000-4000-8000-' || lpad(number::t
        '{"description":"","priority":"medium","assigneeId":null,"labels":[],"criteria":[],"estimate":null,"startDate":null,"dueDate":null,"version":2,"attachments":[],"createdAt":"2026-12-05T12:00:00.000Z","updatedAt":"2026-12-05T12:00:00.000Z"}'::jsonb || extra
 FROM synthetic;
 
+-- Reuse UUIDs under a second project so the parity fixture exercises qualified links.
+INSERT INTO workshop.work_item (project_id, id, number, title, type, status, fields)
+SELECT '100000000000000000000002', id, number, 'Archived project work ' || number,
+       'task', 'ready', fields
+FROM workshop.work_item
+WHERE project_id = '100000000000000000000001' AND number IN (1, 2);
+
 INSERT INTO workshop.work_edge (project_id, item_id, target_id, kind, position)
 VALUES ('100000000000000000000001', '10000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000003', 'prerequisite', 0),
        ('100000000000000000000001', '10000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000008', 'prerequisite', 0),
-       ('100000000000000000000001', '10000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000008', 'revalidation', 0);
+       ('100000000000000000000001', '10000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000008', 'revalidation', 0),
+       ('100000000000000000000002', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'prerequisite', 0);
 
 COMMIT;
