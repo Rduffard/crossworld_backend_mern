@@ -270,15 +270,15 @@ test("Squash work persists with membership, graph integrity, history and convent
     const graph = await Graph.findById(project._id).lean();
     const saved = graph.createOperations.find(entry => entry.itemId === first.id);
     assert.equal(saved.expiresAt - Date.parse(first.createdAt), 168 * 60 * 60 * 1000);
-    const realNow = Date.now;
-    try {
-      Date.now = () => saved.expiresAt - 1;
-      assert.equal((await add(payload, operation)).id, first.id);
-      Date.now = () => saved.expiresAt;
-      assert.notEqual((await add(payload, operation)).id, first.id);
-    } finally {
-      Date.now = realNow;
-    }
+    assert.equal((await add(payload, operation)).id, first.id);
+    // Age only the synthetic receipt. Advancing the process clock also expires
+    // MongoDB driver sessions and can make the replay fail before it is checked.
+    const expired = await Graph.updateOne(
+      { _id: project._id, "createOperations.itemId": first.id },
+      { $set: { "createOperations.$.expiresAt": Date.now() } },
+    );
+    assert.equal(expired.modifiedCount, 1);
+    assert.notEqual((await add(payload, operation)).id, first.id);
     assert.equal((await request(root + "/" + first.id)).id, first.id);
   });
   await t.test("Engineering, testing and failed retests use ordinary tickets and one bug", async () => {
