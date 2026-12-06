@@ -8,13 +8,20 @@ const messageFormat = winston.format.combine(
   )
 );
 
+// The launch URL and redirect each carry values needed to redeem the handoff.
+function authLaunchLabel(req) {
+  return /^\/auth\/session\/launch\/?$/i.test(req.path) ? " /auth/session/launch" : "";
+}
+
 /**
  * Request logger
  * Logs all incoming HTTP requests
  */
 const requestLogger = expressWinston.logger({
   meta: false,
-  msg: "{{req.method}} HTTP {{res.statusCode}}",
+  requestField: null,
+  responseField: null,
+  msg: (req, res) => `${req.method} HTTP ${res.statusCode}${authLaunchLabel(req)}`,
   transports: [
     new winston.transports.Console({
       format: messageFormat,
@@ -32,7 +39,8 @@ const requestLogger = expressWinston.logger({
  */
 const errorLogger = expressWinston.errorLogger({
   meta: false,
-  msg: "{{req.method}} HTTP request error",
+  requestField: null,
+  msg: (req) => `${req.method} HTTP request error${authLaunchLabel(req)}`,
   exceptionToMeta: (error) => {
     const status = error?.statusCode ?? error?.status;
     return { status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500 };
