@@ -85,7 +85,7 @@ value `workshop-admin-synthetic`. Start that cluster on `127.0.0.1:55432`; creat
 starting, and keep the process scoped to that disposable data directory.
 
 ```sh
-psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/002-squash-read.sql -f database/003-squash-public.sql -f database/090-reset-fixture.sql -f database/091-reset-squash-read.sql
+psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/002-squash-read.sql -f database/003-squash-public.sql -f database/004-squash-evidence.sql -f database/090-reset-fixture.sql -f database/091-reset-squash-read.sql
 dotnet restore Workshop.Api --locked-mode
 ASPNETCORE_ENVIRONMENT=Staging dotnet run --project Workshop.Api --no-restore -- --urls http://127.0.0.1:5087
 ```
@@ -147,12 +147,24 @@ list query, `project_id` selects each Work row and each edge array uses the
 the route and session values as query parameters and maps named columns into C#
 records. The staging command log shows the generated parameterized SQL.
 
+The private detail and attachment routes share the list route's session,
+admission and project membership checks. Detail uses the same graph projection
+and adds ordered comments and activity. Attachment metadata is visible to readers
+of the item. Bytes are read by project, item and attachment ID together. An
+archived item remains readable while a removed item returns 404. The differential
+test compares full detail payloads, denial status and bodies, download headers,
+and raw bytes and SHA-256 for synthetic evidence.
+
+This proof covers ordinary GET for private detail and attachments. Express also
+provides weak response ETags, conditional GETs and implicit HEAD for those routes.
+Those transport behaviors remain open for the .NET implementation.
+
 The comparison also checks anonymous demo discovery and the public project read.
 The public queries use stored snapshot titles, statuses, hierarchy and QA discipline.
 Project archive state suppresses discovery and direct reads. The public projection
 contains the selected fields only and reads only the snapshot tables and archive
-state. The shared migration matrix tracks live identity, legacy tokens, private
-detail and evidence reads, browser acceptance and the eventual write path.
+state. The shared migration matrix tracks live identity, legacy tokens, browser
+acceptance and the eventual write path.
 
 ## Troubleshooting
 

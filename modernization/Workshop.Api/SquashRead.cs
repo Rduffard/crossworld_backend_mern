@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -31,10 +32,17 @@ internal static class SquashRead
         });
     }
 
-    internal static void Map(WebApplication app) =>
-        app.MapGet("/squash/projects/{projectId}/work", ReadWork);
+    internal static void Map(WebApplication app)
+    {
+        var work = app.MapGroup("/squash/projects/{projectId}/work");
+        work.MapGet("", (string projectId, HttpContext context, WorkshopDatabase db, CancellationToken cancellationToken) =>
+            ReadWork(projectId, null, null, context, db, cancellationToken));
+        work.MapGet("/{itemId}", (string projectId, string itemId, HttpContext context, WorkshopDatabase db, CancellationToken cancellationToken) =>
+            ReadWork(projectId, itemId, null, context, db, cancellationToken));
+        work.MapGet("/{itemId}/attachments/{attachmentId}", ReadWork);
+    }
 
-    private static async Task<IResult> ReadWork(string projectId, HttpContext context, WorkshopDatabase db,
+    private static async Task<IResult> ReadWork(string projectId, string? itemId, string? attachmentId, HttpContext context, WorkshopDatabase db,
         CancellationToken cancellationToken)
     {
         var request = context.Request;
@@ -77,6 +85,14 @@ internal static class SquashRead
         if (access.Role is null) return Error(404, "Project not found");
 
         projectId = projectId.ToLowerInvariant();
+        if (itemId is not null)
+        {
+            if (!TryWorkId(itemId, out var workId)) return Error(404, "Work item not found");
+            return attachmentId is null
+                ? await ReadDetail(projectId, workId, db, cancellationToken)
+                : await ReadAttachment(projectId, workId, attachmentId, response, db, cancellationToken);
+        }
+
         var etag = $"\"squash-work-v4-{subject}-{projectId}-{access.Revision}-{access.UpdatedAt!.Value.ToUnixTimeMilliseconds()}\"";
         response.Headers.ETag = etag;
         if (request.GetTypedHeaders().CacheControl?.NoCache != true &&
@@ -92,17 +108,7 @@ internal static class SquashRead
             WHERE membership.project_id = {projectId}
             ORDER BY person.id
             """).ToArrayAsync(cancellationToken);
-        var items = await db.Database.SqlQuery<WorkRow>($"""
-            SELECT item.id AS "Id", item.number AS "Number", item.title AS "Title", item.type AS "Type", item.status AS "Status",
-                item.parent_id AS "ParentId", item.testing_task_id AS "TestingTaskId", item.archived_at AS "ArchivedAt",
-                item.removed_at AS "RemovedAt", item.comment_count AS "CommentCount", item.activity_count AS "ActivityCount",
-                item.fields::text AS "Fields",
-                ARRAY(SELECT target_id FROM workshop.work_edge WHERE (project_id, item_id, kind) = (item.project_id, item.id, 'prerequisite') ORDER BY position) AS "PrerequisiteIds",
-                ARRAY(SELECT target_id FROM workshop.work_edge WHERE (project_id, item_id, kind) = (item.project_id, item.id, 'revalidation') ORDER BY position) AS "RevalidationIds"
-            FROM workshop.work_item item WHERE item.project_id = {projectId}
-            ORDER BY item.number
-            """).ToArrayAsync(cancellationToken);
-        var projection = new WorkProjection(items);
+        var projection = new WorkProjection(await ReadItems(projectId, db, cancellationToken));
         return Results.Ok(new
         {
             items = projection.Items(), progress = projection.ProjectProgress(), actorId = subject,
@@ -111,6 +117,67 @@ internal static class SquashRead
         });
     }
 
+    private static Task<WorkRow[]> ReadItems(string projectId, WorkshopDatabase db, CancellationToken cancellationToken) =>
+        db.Database.SqlQuery<WorkRow>($"""
+            SELECT item.id AS "Id", item.number AS "Number", item.title AS "Title", item.type AS "Type", item.status AS "Status",
+                item.parent_id AS "ParentId", item.testing_task_id AS "TestingTaskId", item.archived_at AS "ArchivedAt",
+                item.removed_at AS "RemovedAt", history.comments AS "CommentCount", history.activities AS "ActivityCount",
+                item.fields::text AS "Fields", evidence.attachments AS "Attachments",
+                ARRAY(SELECT target_id FROM workshop.work_edge WHERE (project_id, item_id, kind) = (item.project_id, item.id, 'prerequisite') ORDER BY position) AS "PrerequisiteIds",
+                ARRAY(SELECT target_id FROM workshop.work_edge WHERE (project_id, item_id, kind) = (item.project_id, item.id, 'revalidation') ORDER BY position) AS "RevalidationIds"
+            FROM workshop.work_item item
+            CROSS JOIN LATERAL (
+                SELECT count(*) FILTER (WHERE kind = 'comment')::int AS comments,
+                    count(*) FILTER (WHERE kind = 'activity')::int AS activities
+                FROM workshop.work_history WHERE (project_id, item_id) = (item.project_id, item.id)
+            ) history
+            CROSS JOIN LATERAL (
+                SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'size', size,
+                    'authorId', author_id, 'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+                    ORDER BY position), '[]'::jsonb)::text AS attachments
+                FROM workshop.work_attachment WHERE (project_id, item_id) = (item.project_id, item.id)
+            ) evidence
+            WHERE item.project_id = {projectId}
+            ORDER BY item.number
+            """).ToArrayAsync(cancellationToken);
+
+    private static async Task<IResult> ReadDetail(string projectId, Guid itemId, WorkshopDatabase db, CancellationToken cancellationToken)
+    {
+        var detail = new WorkProjection(await ReadItems(projectId, db, cancellationToken)).Item(itemId);
+        if (detail is null) return Error(404, "Work item not found");
+
+        var history = await db.Database.SqlQuery<HistoryRow>($"""
+            SELECT kind AS "Kind", record::text AS "Record" FROM workshop.work_history
+            WHERE (project_id, item_id) = ({projectId}, {itemId}) ORDER BY position
+            """).ToArrayAsync(cancellationToken);
+        detail["comments"] = new JsonArray(history.Where(row => row.Kind == "comment").Select(row => JsonNode.Parse(row.Record)).ToArray());
+        detail["activity"] = new JsonArray(history.Where(row => row.Kind == "activity").Select(row => JsonNode.Parse(row.Record)).ToArray());
+        return Results.Ok(detail);
+    }
+
+    private static async Task<IResult> ReadAttachment(string projectId, Guid itemId, string attachmentId,
+        HttpResponse response, WorkshopDatabase db, CancellationToken cancellationToken)
+    {
+        var canonicalId = TryWorkId(attachmentId, out _) ? attachmentId : null;
+        // The item supplies the 404 distinction. The two joins scope metadata and bytes to this item and project.
+        var file = await db.Database.SqlQuery<AttachmentRow>($"""
+            SELECT attachment.name AS "Name", blob.content AS "Content"
+            FROM workshop.work_item item
+            LEFT JOIN workshop.work_attachment attachment ON (attachment.project_id, attachment.item_id) = (item.project_id, item.id)
+                AND attachment.id = CAST({canonicalId} AS uuid)
+            LEFT JOIN workshop.work_attachment_content blob ON (blob.project_id, blob.item_id, blob.attachment_id) =
+                (attachment.project_id, attachment.item_id, attachment.id)
+            WHERE (item.project_id, item.id) = ({projectId}, {itemId}) AND item.removed_at IS NULL
+            """).SingleOrDefaultAsync(cancellationToken);
+        if (file is null) return Error(404, "Work item not found");
+        if (file.Content is null) return Error(404, "Attachment not found");
+
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Results.File(file.Content, "application/octet-stream", Path.GetFileName(file.Name));
+    }
+
+    private static bool TryWorkId(string value, out Guid id) => Guid.TryParseExact(value, "D", out id) && value == id.ToString("D");
+
     private static bool IsHex(string? value, int length) =>
         value is not null && value.Length == length && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
@@ -118,11 +185,13 @@ internal static class SquashRead
 
     private sealed record WorkAccess(bool Admitted, string? Role, int? Revision, int? AccessRevision, DateTimeOffset? UpdatedAt);
     private sealed record Person(string Id, string Name, bool CanTakeAssignments);
+    private sealed record HistoryRow(string Kind, string Record);
+    private sealed record AttachmentRow(string? Name, byte[]? Content);
 }
 
 internal sealed record WorkRow(Guid Id, int Number, string Title, string Type, string Status, Guid? ParentId,
     Guid? TestingTaskId, DateTimeOffset? ArchivedAt, DateTimeOffset? RemovedAt, int CommentCount, int ActivityCount,
-    string Fields, Guid[] PrerequisiteIds, Guid[] RevalidationIds)
+    string Fields, string Attachments, Guid[] PrerequisiteIds, Guid[] RevalidationIds)
 {
     internal bool Active => ArchivedAt is null && RemovedAt is null;
     internal bool Planning => Type is "milestone" or "release" or "objective";

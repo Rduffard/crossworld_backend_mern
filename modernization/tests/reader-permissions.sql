@@ -16,5 +16,16 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN
         NULL;
     END;
+
+    IF NOT EXISTS (SELECT 1 FROM workshop.work_attachment_content WHERE octet_length(content) > 0) THEN
+        RAISE EXCEPTION 'The Workshop reader could not find the expected evidence fixture';
+    END IF;
+
+    BEGIN
+        UPDATE workshop.work_attachment_content SET content = content WHERE false;
+        RAISE EXCEPTION 'The Workshop reader had attachment update permission';
+    EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+    END;
 END
 $$;

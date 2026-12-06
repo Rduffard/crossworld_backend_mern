@@ -19,6 +19,8 @@ internal sealed class WorkProjection(WorkRow[] items)
 
     internal JsonObject[] Items() => items.Where(item => item.RemovedAt is null).Select(Project).ToArray();
 
+    internal JsonObject? Item(Guid id) => byId.TryGetValue(id, out var item) && item.RemovedAt is null ? Project(item) : null;
+
     private JsonObject Project(WorkRow item)
     {
         var waitingOn = Dependencies(item).Where(id => !Complete(byId.GetValueOrDefault(id))).ToArray();
@@ -42,6 +44,7 @@ internal sealed class WorkProjection(WorkRow[] items)
         fields["readyToStart"] = item.Active && item.Status == "ready" && waitingOn.Length == 0 && !complete;
         fields["commentCount"] = item.CommentCount;
         fields["activityCount"] = item.ActivityCount;
+        fields["attachments"] = JsonNode.Parse(item.Attachments);
         return fields;
     }
 
