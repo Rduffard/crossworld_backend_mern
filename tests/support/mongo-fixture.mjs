@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm, access, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, access, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -51,7 +51,7 @@ export async function verifyTestMongo(uri, pid, { initializing = false } = {}) {
   }
 }
 
-export async function startTestMongo(t) {
+export async function startTestMongo(t, { authenticated = false } = {}) {
   const started = performance.now();
   const executable = await mongoExecutable();
   const dir = await mkdtemp(join(tmpdir(), 'sanguine-mongo-'));
@@ -77,10 +77,16 @@ export async function startTestMongo(t) {
   await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
   const database = 'sa_phase2_' + randomUUID().replaceAll('-', '');
   const uri = 'mongodb://' + host + ':' + port + '/' + database + '?directConnection=true';
+  const adminPassword = randomBytes(32).toString('base64url');
+  const authUri = (username, password) => 'mongodb://' + encodeURIComponent(username) + ':' +
+    encodeURIComponent(password) + '@' + host + ':' + port + '/' + database + '?directConnection=true&authSource=admin';
+  const adminUri = authUri('fixture_admin', adminPassword);
+  const keyFile = join(dir, 'replica.key');
+  if (authenticated) await writeFile(keyFile, randomBytes(48).toString('base64'), { mode: 0o600 });
   const logPath = join(dir, 'mongod.log');
   child = spawn(executable, [
     '--bind_ip', host, '--port', String(port), '--dbpath', dir,
-    '--replSet', database, '--logpath', logPath,
+    '--replSet', database, '--logpath', logPath, ...(authenticated ? ['--keyFile', keyFile] : []),
   ], { stdio: 'inherit', windowsHide: true });
   closed = once(child, 'close');
   closed.catch(() => {});
@@ -88,13 +94,43 @@ export async function startTestMongo(t) {
     await once(child, 'spawn');
     const deadline = Date.now() + 30000;
     let initializing = true;
+    let createdAdmin = false;
     while (Date.now() < deadline) {
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error('mongod exited during startup (exit code ' + child.exitCode + ')');
       }
       try {
-        await verifyTestMongo(uri, child.pid, { initializing });
-        if (!initializing) {
+        if (authenticated && !createdAdmin) {
+          const bootstrap = new MongoClient(uri, { serverSelectionTimeoutMS: 500, connectTimeoutMS: 500 });
+          try {
+            const admin = bootstrap.db('admin');
+            if (initializing) {
+              await admin.command({ replSetInitiate: { _id: database, members: [{ _id: 0, host: host + ':' + port }] } });
+            } else {
+              const hello = await admin.command({ hello: 1 });
+              if (hello.setName !== database || !hello.isWritablePrimary || !hello.logicalSessionTimeoutMinutes) {
+                throw new Error('The fixture replica set is not ready to run transactions');
+              }
+              await admin.command({ createUser: 'fixture_admin', pwd: adminPassword, roles: ['root'] });
+              createdAdmin = true;
+            }
+          } finally {
+            await bootstrap.close();
+          }
+        } else if (authenticated) {
+          const root = new MongoClient(adminUri, { serverSelectionTimeoutMS: 500, connectTimeoutMS: 500 });
+          try {
+            const status = await root.db('admin').command({ serverStatus: 1 });
+            if (Number(status.pid) !== child.pid) throw new Error('MongoDB listener does not belong to this test run');
+          } finally {
+            await root.close();
+          }
+          console.log('MongoDB startup ms:', Math.round(performance.now() - started));
+          return { uri, pid: child.pid, dir, database, adminUri, authUri };
+        } else {
+          await verifyTestMongo(uri, child.pid, { initializing });
+        }
+        if (!authenticated && !initializing) {
           console.log('MongoDB startup ms:', Math.round(performance.now() - started));
           return { uri, pid: child.pid, dir, database };
         }
