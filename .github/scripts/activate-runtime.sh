@@ -63,7 +63,11 @@ case "$action" in
     pm2 describe crossworld_backend >/dev/null
     tar -xzf "$stage/backend-runtime.tgz" -C "$stage"
     node --check "$stage/src/app.js"
-    NODE_ENV=production node -e 'require(process.argv[1]).verifyProductionAdmission()' "$stage/src/modules/squash/admission.js"
+    NODE_ENV=production node -e '
+      const stage = process.argv[1];
+      require(stage + "/node_modules/dotenv").config({ quiet: true });
+      require(stage + "/src/modules/squash/admission.js").verifyProductionAdmission();
+    ' "$stage"
     node -e 'require.resolve("express", { paths: [process.argv[1]] })' "$stage"
     mkdir "$stage/previous"
     trap 'status=$?; if [[ "$status" != 0 ]]; then restore; fi; exit "$status"' EXIT
