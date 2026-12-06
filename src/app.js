@@ -32,6 +32,7 @@ void connectDB().then(() => bootstrapCreativeCommunity()).catch((error) => {
 });
 
 app.use(requestLogger);
+require("./modules/auth/squash-directory").configureDirectory(app);
 app.use(corsMiddleware);
 
 // body parsing
