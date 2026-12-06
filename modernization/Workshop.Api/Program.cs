@@ -8,6 +8,7 @@ var connection = WorkshopDatabase.ConnectionString(builder.Environment, builder.
 builder.Services.AddDbContext<WorkshopDatabase>(options => options.UseNpgsql(connection));
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+SquashRead.ConfigureAuthentication(builder.Services);
 
 var app = builder.Build();
 app.UseExceptionHandler();
@@ -58,6 +59,8 @@ app.MapGet("/workshop/fixture", async Task<Results<Ok<FixtureResponse>, NotFound
         .SingleOrDefaultAsync(cancellationToken);
     return fixture is null ? TypedResults.NotFound() : TypedResults.Ok(fixture);
 });
+
+SquashRead.Map(app);
 
 app.Run();
 

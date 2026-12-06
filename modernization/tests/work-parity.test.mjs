@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+const candidate = process.env.WORKSHOP_NODE_ROOT;
+const appUrl = 'http://127.0.0.1:5087';
+const issuer = 'crossworld-session';
+const signingKey = 'workshop-only-synthetic-squash-signing-key';
+const projectId = '100000000000000000000001';
+const archivedProjectId = '100000000000000000000002';
+const userId = account => String(account).padStart(24, '0');
+const sessionId = account => String(account).padStart(64, '0');
+const psql = process.env.WORKSHOP_PSQL || 'psql';
+
+function query(sql, role = 'reader') {
+  return execFileSync(psql, ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55432',
+    '-U', 'workshop_' + role, '-d', 'crossworld_workshop', '-c', sql], {
+    encoding: 'utf8', windowsHide: true, env: { ...process.env, PGPASSWORD: `workshop-${role}-synthetic` },
+  }).trim();
+}
+
+test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', async t => {
+  assert.ok(candidate, 'Set WORKSHOP_NODE_ROOT to the pinned admitted Squash Node checkout');
+  const candidateRoot = resolve(candidate);
+  const require = createRequire(join(candidateRoot, 'package.json'));
+  process.env.NODE_ENV = 'test';
+  process.env.JWT_SECRET = signingKey;
+  process.env.SQUASH_ADMISSION_ACCOUNT_IDS = [1, 2, 3, 4, 6].map(userId).join(',');
+  const { startTestMongo } = await import(pathToFileURL(join(candidateRoot, 'tests/support/mongo-fixture.mjs')));
+  const { startHttp, stopHttp } = await import(pathToFileURL(join(candidateRoot, 'tests/helpers/http.mjs')));
+  const { uri } = await startTestMongo(t);
+  const mongoose = require('mongoose');
+  const jwt = require('jsonwebtoken');
+  const express = require('express');
+  const User = require('./src/modules/users/model');
+  const Project = require('./src/modules/squash/projects/model');
+  const { Graph } = require('./src/modules/squash/work/model');
+  const app = express();
+  app.use('/squash', require('./src/modules/squash/routes'));
+  app.use(require('./src/core/middleware/errorHandler'));
+  await mongoose.connect(uri);
+  const server = await startHttp(app);
+  t.after(async () => {
+    await stopHttp(server);
+    await mongoose.disconnect();
+  });
+
+  const fixture = JSON.parse(query(`SELECT json_build_object(
+    'subjects', (SELECT json_agg(subject ORDER BY id) FROM workshop.subject subject),
+    'projects', (SELECT json_agg(project ORDER BY id) FROM workshop.project project),
+    'memberships', (SELECT json_agg(membership) FROM workshop.membership membership),
+    'items', (SELECT json_agg(item ORDER BY number) FROM workshop.work_item item),
+    'edges', (SELECT json_agg(edge ORDER BY position) FROM workshop.work_edge edge))`));
+  const objectId = id => new mongoose.Types.ObjectId(id);
+  await User.collection.insertMany(fixture.subjects.map(subject => ({
+    _id: objectId(subject.id), name: subject.name, email: `${subject.id}@example.invalid`,
+  })));
+  const sessions = mongoose.model('CrossworldSession');
+  await sessions.collection.insertMany(fixture.subjects.map(subject => ({
+    _id: sessionId(Number(subject.id)), userId: objectId(subject.id), expiresAt: new Date('2099-01-01Z'),
+  })));
+  for (const project of fixture.projects) {
+    const membership = fixture.memberships.filter(row => row.project_id === project.id);
+    await Project.collection.insertOne({
+      _id: objectId(project.id), slug: project.slug, name: project.slug, updatedAt: new Date(project.updated_at),
+      ...(project.archived_at && { archivedAt: new Date(project.archived_at) }),
+      accessRevision: project.access_revision, owner: objectId(membership.find(row => row.role === 'owner').subject_id),
+      members: membership.map(row => objectId(row.subject_id)),
+      memberRoles: Object.fromEntries(membership.map(row => [row.subject_id, row.role])),
+    });
+    const items = fixture.items.filter(row => row.project_id === project.id).map(row => {
+      const edges = kind => fixture.edges.filter(edge => edge.item_id === row.id && edge.kind === kind).map(edge => edge.target_id);
+      return {
+        ...row.fields, id: row.id, number: row.number, title: row.title, type: row.type, status: row.status,
+        parentId: row.parent_id, ...(row.testing_task_id && { testingTaskId: row.testing_task_id }),
+        ...(row.archived_at && { archivedAt: new Date(row.archived_at).toISOString() }),
+        ...(row.removed_at && { removedAt: new Date(row.removed_at).toISOString() }),
+        prerequisiteIds: edges('prerequisite'), revalidationIds: edges('revalidation'),
+        activity: Array.from({ length: row.activity_count }, () => ({})),
+        comments: Array.from({ length: row.comment_count }, () => ({})),
+      };
+    });
+    await Graph.collection.insertOne({ _id: objectId(project.id), revision: project.revision, items });
+  }
+
+  const token = (account, options = {}, sid = sessionId(account)) => jwt.sign({ _id: userId(account), sid }, signingKey,
+    { issuer, audience: 'api', expiresIn: 300, ...options });
+  const nodeUrl = 'http://127.0.0.1:' + server.address().port;
+  async function compare(label, auth, status, id = projectId, extraHeaders = {}) {
+    const path = '/squash/projects/' + id + '/work';
+    const headers = { ...(auth && { Authorization: 'Bearer ' + auth }), ...extraHeaders };
+    const [source, target] = await Promise.all([nodeUrl, appUrl].map(url => fetch(url + path, { headers, cache: 'force-cache' })));
+    assert.equal(source.status, status, label + ' Node status');
+    assert.equal(target.status, status, label + ' .NET status');
+    if (status === 200 || status === 304) {
+      for (const header of ['etag', 'cache-control', 'vary']) assert.equal(target.headers.get(header), source.headers.get(header), label + ' ' + header);
+    }
+    if (status === 304) return;
+    const [expected, actual] = await Promise.all([source.json(), target.json()]);
+    for (const body of [expected, actual]) body.people?.sort((a, b) => a.id.localeCompare(b.id));
+    assert.deepEqual(actual, expected, label + ' body');
+    return { etag: target.headers.get('etag'), body: actual };
+  }
+
+  await compare('anonymous', null, 401);
+  await compare('wrong audience', token(1, { audience: 'ops' }), 401);
+  await compare('expired', token(1, { expiresIn: -1 }), 401);
+  await compare('missing session', token(1, {}, 'f'.repeat(64)), 401);
+  await compare('unadmitted account', token(5), 403);
+  await compare('former member', token(6), 404);
+  const owner = await compare('owner', token(1), 200);
+  assert.equal(owner.body.role, 'owner');
+  assert.equal(owner.body.items.length, 8);
+  for (const [account, role] of [[2, 'worker'], [3, 'qa'], [4, 'viewer']]) {
+    const { body } = await compare(role, token(account), 200);
+    assert.equal(body.role, role);
+  }
+  await compare('archived owner read', token(1), 200, archivedProjectId);
+  await compare('cross-project denial', token(2), 404, archivedProjectId);
+  await compare('conditional owner read', token(1), 304, projectId, { 'If-None-Match': owner.etag });
+  await compare('different actor ETag', token(4), 200, projectId, { 'If-None-Match': owner.etag });
+  await compare('invalid project ID', token(1), 400, 'nonsense');
+
+  const viewerToken = token(4);
+  try {
+    query(`DELETE FROM workshop.membership WHERE project_id = '${projectId}' AND subject_id = '${userId(4)}'`, 'admin');
+    await Project.collection.updateOne({ _id: objectId(projectId) }, { $pull: { members: objectId(userId(4)) } });
+    await compare('same token after membership revoked', viewerToken, 404);
+    query(`DELETE FROM workshop.session WHERE id = '${sessionId(4)}'`, 'admin');
+    await sessions.deleteOne({ _id: sessionId(4) });
+    await compare('same token after session revoked', viewerToken, 401);
+  } finally {
+    query(`INSERT INTO workshop.membership VALUES ('${projectId}', '${issuer}', '${userId(4)}', 'viewer') ON CONFLICT DO NOTHING;
+      INSERT INTO workshop.session VALUES ('${sessionId(4)}', '${issuer}', '${userId(4)}', '2099-01-01T00:00:00Z') ON CONFLICT DO NOTHING`, 'admin');
+  }
+
+  const report = JSON.parse(query(`SELECT json_object_agg(type, total) FROM (
+    SELECT type, count(*) AS total FROM workshop.work_item
+    WHERE project_id = '${projectId}' AND archived_at IS NULL AND removed_at IS NULL GROUP BY type) grouped`));
+  assert.deepEqual(report, { bug: 1, milestone: 1, release: 1, task: 4 });
+});

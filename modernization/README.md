@@ -1,9 +1,9 @@
 # Crossworld Platform Workshop
 
 The Workshop runs an ASP.NET Core API against a disposable PostgreSQL database.
-The API uses Entity Framework Core and Npgsql to read a synthetic Squash fixture.
+The API uses Entity Framework Core and Npgsql to read synthetic Squash fixtures.
 This checks the language, runtime, database driver, migration and staging setup
-for Platform #57–#59. The authenticated Work compatibility proof is Platform #64.
+for Platform #57–#59 and authenticated Work compatibility for Platform #64–#67.
 
 ## Start from a clean checkout
 
@@ -39,12 +39,11 @@ checks that the application refuses to start in Production.
 
 ## Initialize and reset data
 
-An empty PostgreSQL volume loads `database/001-workshop-schema.sql` followed by
-`database/090-reset-fixture.sql`. PostgreSQL runs the scripts as `workshop_admin` in
-`crossworld_workshop`. The first script owns the schema and grants `workshop_reader`
-only schema usage and table SELECT on the Workshop data. The second script replaces
-the synthetic rows in one transaction. Both scripts assert the expected database and
-administrator before any changes.
+An empty PostgreSQL volume loads the scripts in `database/` in filename order.
+PostgreSQL runs the scripts as `workshop_admin` in `crossworld_workshop`. The schema
+scripts grant `workshop_reader` schema usage and table SELECT. The reset scripts
+replace the synthetic rows in transactions. Each script asserts the expected
+database and administrator before any changes.
 
 Run the reset against the disposable staging database as needed.
 
@@ -86,7 +85,7 @@ value `workshop-admin-synthetic`. Start that cluster on `127.0.0.1:55432`; creat
 starting, and keep the process scoped to that disposable data directory.
 
 ```sh
-psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/090-reset-fixture.sql
+psql -X -h 127.0.0.1 -p 55432 -U workshop_admin -d crossworld_workshop -f database/001-workshop-schema.sql -f database/002-squash-read.sql -f database/090-reset-fixture.sql -f database/091-reset-squash-read.sql
 dotnet restore Workshop.Api --locked-mode
 ASPNETCORE_ENVIRONMENT=Staging dotnet run --project Workshop.Api --no-restore -- --urls http://127.0.0.1:5087
 ```
@@ -97,6 +96,59 @@ run `psql` with the same host, port and database, `-U workshop_reader` and
 `-f tests/reader-permissions.sql`. Supply the synthetic reader password
 `workshop-reader-synthetic` when prompted. Stop the API and use `pg_ctl stop -D`
 with the exact disposable stage directory when finished.
+
+## Authenticated Work compatibility proof
+
+`GET /squash/projects/{projectId}/work` uses the central session token's issuer,
+audience, subject and session ID format with a synthetic signing key. In the
+proof, the SQL `session` table stands in for the central identity decision. The
+first EF Core query checks session expiry, admission and project membership. The
+people and Work queries run in the same repeatable-read transaction so the
+membership and revisions describe the returned data. The API returns actor-scoped
+ETags after authorization.
+
+Subject IDs are issuer-qualified. Work edges and parent and QA links have
+project-qualified foreign keys to the original Work UUIDs. Project-local numbers
+remain unique, including the removed item's reserved number. `fields` keeps the
+optional JSON API fields that this slice neither joins nor filters. The C# Work
+projection uses the relational parent and prerequisite data to compute effective
+progress, readiness and revalidation. A historical release under a milestone is
+part of the fixture.
+
+To compare the same fixture on both stacks, start the native stage as above. Set
+`WORKSHOP_NODE_ROOT` to a revision-pinned Node backend checkout with npm dependencies
+installed and Squash admission support. Set `WORKSHOP_PSQL` to the native `psql`
+executable if it is outside `PATH`. The Node checkout's test helper starts a fresh
+loopback MongoDB replica fixture. On Windows it locates the installed MongoDB
+server, or use `SA_TEST_MONGOD` to specify its executable. Then run:
+
+```sh
+node --test tests/work-parity.test.mjs
+```
+
+The test copies the Postgres fixture into that MongoDB instance and compares
+the full list payload, authorization errors and cache headers. It checks active
+and archived project access, removed and archived Work, role and session revocation,
+conditional reads and a reporting query. The reporter counts active work per type:
+
+```sql
+SELECT type, count(*) AS total
+FROM workshop.work_item
+WHERE project_id = '100000000000000000000001'
+  AND archived_at IS NULL
+  AND removed_at IS NULL
+GROUP BY type;
+```
+
+The SQL query returns one bug, one milestone, one release and four tasks. In the
+list query, `project_id` selects each Work row and each edge array uses the
+`(project_id, item_id, kind, position)` key to preserve link order. EF Core sends
+the route and session values as query parameters and maps named columns into C#
+records. The staging command log shows the generated parameterized SQL.
+
+This endpoint covers the list read at the revision under test. The shared migration
+matrix tracks the live session authority, legacy tokens, detail and evidence reads,
+public snapshots, client acceptance and the eventual write path.
 
 ## Troubleshooting
 
