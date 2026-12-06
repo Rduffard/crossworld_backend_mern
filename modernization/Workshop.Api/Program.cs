@@ -42,7 +42,8 @@ app.MapGet("/readyz", async (WorkshopDatabase db, CancellationToken cancellation
         var initialized = await db.Fixtures.AnyAsync(fixture => fixture.Id == 1, cancellationToken);
         return initialized ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
-    catch (NpgsqlException)
+    // EF Core can wrap an Npgsql connection failure in InvalidOperationException.
+    catch (Exception error) when (error is NpgsqlException or InvalidOperationException { InnerException: NpgsqlException })
     {
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }

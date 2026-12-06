@@ -34,6 +34,10 @@ jobs:
           node --test tests/readiness.test.mjs
           docker compose -p crossworld-workshop-ci exec -T -e PGPASSWORD=workshop-reader-synthetic workshop-db \
             psql -X -h 127.0.0.1 -U workshop_reader -d crossworld_workshop < tests/reader-permissions.sql
+      - name: Verify readiness with the database offline
+        run: |
+          docker compose -p crossworld-workshop-ci stop workshop-db
+          node --test tests/database-offline.test.mjs
       - name: Verify production mode refuses to start
         run: |
           if output=$(timeout 15s docker compose -p crossworld-workshop-ci run --rm --no-deps \
