@@ -11,6 +11,24 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 app.UseExceptionHandler();
+var revisionFile = Path.Combine(AppContext.BaseDirectory, "release-revision.txt");
+if (File.Exists(revisionFile))
+{
+    var revision = File.ReadAllText(revisionFile).Trim();
+    if (revision.Length != 40 || !revision.All(Uri.IsHexDigit))
+    {
+        throw new InvalidOperationException("The staged Workshop artifact requires a Git commit SHA.");
+    }
+
+    app.Use(async (context, next) =>
+    {
+        context.Response.Headers["X-Crossworld-Revision"] = revision;
+        context.Response.Headers.CacheControl = "no-store";
+        await next(context);
+    });
+}
+
+app.UseStaticFiles();
 if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
 {
     app.MapOpenApi();

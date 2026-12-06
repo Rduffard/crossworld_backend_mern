@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workshop delivery check</title>
+</head>
+<body>
+  <main data-state="checking">
+    <h1>Workshop delivery check</h1>
+    <p id="status" role="status">Checking the staged artifact pair.</p>
+    <dl>
+      <dt>Frontend revision</dt>
+      <dd id="frontend"></dd>
+      <dt>Backend revision</dt>
+      <dd id="backend"></dd>
+      <dt>Fixture</dt>
+      <dd id="fixture"></dd>
+    </dl>
+  </main>
+  <script type="module" src="/delivery-check.js"></script>
+</body>
+</html>
