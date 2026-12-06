@@ -1,0 +1,45 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Workshop.Api;
+
+var builder = WebApplication.CreateBuilder(args);
+var connection = WorkshopDatabase.ConnectionString(builder.Environment, builder.Configuration);
+builder.Services.AddDbContext<WorkshopDatabase>(options => options.UseNpgsql(connection));
+builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
+
+var app = builder.Build();
+app.UseExceptionHandler();
+if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
+{
+    app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Crossworld Workshop v1"));
+}
+
+app.MapGet("/readyz", async (WorkshopDatabase db, CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var initialized = await db.Fixtures.AnyAsync(fixture => fixture.Id == 1, cancellationToken);
+        return initialized ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (NpgsqlException)
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+}).Produces(StatusCodes.Status200OK).Produces(StatusCodes.Status503ServiceUnavailable);
+
+app.MapGet("/workshop/fixture", async Task<Results<Ok<FixtureResponse>, NotFound>>
+    (WorkshopDatabase db, CancellationToken cancellationToken) =>
+{
+    var fixture = await db.Fixtures.AsNoTracking()
+        .Where(row => row.Id == 1)
+        .Select(row => new FixtureResponse(row.Id, row.Title))
+        .SingleOrDefaultAsync(cancellationToken);
+    return fixture is null ? TypedResults.NotFound() : TypedResults.Ok(fixture);
+});
+
+app.Run();
+
+record FixtureResponse(int Id, string Title);

@@ -1,0 +1,46 @@
+name: Platform Workshop
+
+on:
+  push:
+    branches: [main]
+    paths: [modernization/**, .github/workflows/workshop.yml]
+  pull_request:
+    paths: [modernization/**, .github/workflows/workshop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: modernization
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.17.1'
+      - name: Start disposable staging
+        env:
+          WORKSHOP_ENVIRONMENT: Staging
+        run: docker compose -p crossworld-workshop-ci up --build --detach --wait
+      - name: Verify the HTTP and database boundaries
+        run: |
+          node --test tests/readiness.test.mjs
+          docker compose -p crossworld-workshop-ci exec -T -e PGPASSWORD=workshop-reader-synthetic workshop-db \
+            psql -X -h 127.0.0.1 -U workshop_reader -d crossworld_workshop < tests/reader-permissions.sql
+      - name: Verify production mode refuses to start
+        run: |
+          if output=$(timeout 15s docker compose -p crossworld-workshop-ci run --rm --no-deps \
+            -e ASPNETCORE_ENVIRONMENT=Production workshop-api 2>&1); then
+            exit 1
+          fi
+          [[ "$output" == *'Workshop only runs in Development or Staging.'* ]]
+      - name: Tear down disposable staging
+        if: always()
+        run: docker compose -p crossworld-workshop-ci down --volumes
