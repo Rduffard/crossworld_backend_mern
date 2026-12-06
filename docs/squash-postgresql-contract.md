@@ -1,5 +1,9 @@
 # Squash PostgreSQL migration contract
 
+The original JavaScript and MongoDB implementation has a separate
+[Crossworld Legacy recovery record](crossworld-legacy-mern.md) with pinned
+Git refs and clean-checkout instructions.
+
 Proposed technical decision for review under [Platform #63](https://squash.crossworldcreative.com/projects/crossworld-platform/tickets/63), [Squash #25](https://squash.crossworldcreative.com/projects/squash/tickets/25), and [Squash #81](https://squash.crossworldcreative.com/projects/squash/tickets/81). The observed Node baseline is backend `c6b439f2100a3aa4ecb4cfd7d771372275c3ed97`. Before parity qualification, record the actual Node, Squash, Lifeline and MCP revisions under comparison and update the baseline for approved product releases that have since landed. Keep the matrix here as one technical acceptance record. Squash owns application acceptance and Platform owns technical and recovery evidence.
 
 ## Architecture decision
