@@ -46,7 +46,7 @@ router.post("/token/logout", auth, async (req, res) => {
 });
 router.get("/session/launch", async (req, res) => {
   const { app, state } = req.query;
-  if (!["ops", "career"].includes(app) || !session.isSecret(state)) return res.sendStatus(400);
+  if (app !== "ops" || !session.isSecret(state)) return res.sendStatus(400);
   const current = await session.find(req);
   if (!current) return res.redirect(303, session.creative + "/?continue=" + app);
   if (!session.owner(current.userId)) return res.sendStatus(403);

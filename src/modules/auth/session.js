@@ -5,7 +5,6 @@ const { JWT_SECRET } = require("../../config/env");
 
 const creative = "https://crossworldcreative.com";
 const apps = {
-  career: "https://career.crossworldcreative.com",
   ops: "https://ops.crossworldcreative.com",
   squash: "https://squash.crossworldcreative.com",
 };
@@ -84,7 +83,7 @@ async function redeem(ticket, audience, state) {
   return sessionToken(grant.userId, grant.parent, audience);
 }
 async function verifyService(token, audience) {
-  if (typeof token !== "string" || !["ops", "career"].includes(audience)) return false;
+  if (typeof token !== "string" || audience !== "ops") return false;
   let claims;
   try { claims = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"], issuer: "crossworld-session", audience }); }
   catch { return false; }
