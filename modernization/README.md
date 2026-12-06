@@ -116,8 +116,9 @@ progress, readiness and revalidation. A historical release under a milestone is
 part of the fixture.
 
 To compare the same fixture on both stacks, start the native stage as above. Set
-`WORKSHOP_NODE_ROOT` to a revision-pinned Node backend checkout with npm dependencies
-installed and Squash admission support. Set `WORKSHOP_PSQL` to the native `psql`
+`WORKSHOP_NODE_ROOT` to a clean Node backend checkout with npm dependencies
+installed and Squash admission support, and set `WORKSHOP_NODE_REVISION` to its full
+Git SHA. Set `WORKSHOP_PSQL` to the native `psql`
 executable if it is outside `PATH`. The Node checkout's test helper starts a fresh
 loopback MongoDB replica fixture. On Windows it locates the installed MongoDB
 server, or use `SA_TEST_MONGOD` to specify its executable. Then run:

@@ -22,6 +22,7 @@ internal static class SquashRead
             {
                 ValidIssuer = Issuer,
                 ValidAudience = "api",
+                AudienceValidator = (audiences, _, _) => audiences?.SequenceEqual(["api"]) == true,
                 ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey)),
                 ValidateIssuerSigningKey = true,
@@ -38,6 +39,8 @@ internal static class SquashRead
     {
         var request = context.Request;
         var response = context.Response;
+        response.Headers.CacheControl = "no-store";
+        response.Headers.Vary = "Authorization";
         var authentication = await context.AuthenticateAsync();
         var subject = authentication.Principal?.FindFirst("_id")?.Value;
         var session = authentication.Principal?.FindFirst("sid")?.Value;
@@ -75,8 +78,6 @@ internal static class SquashRead
 
         projectId = projectId.ToLowerInvariant();
         var etag = $"\"squash-work-v4-{subject}-{projectId}-{access.Revision}-{access.UpdatedAt!.Value.ToUnixTimeMilliseconds()}\"";
-        response.Headers.CacheControl = "no-store";
-        response.Headers.Vary = "Authorization";
         response.Headers.ETag = etag;
         if (request.GetTypedHeaders().CacheControl?.NoCache != true &&
             request.GetTypedHeaders().IfNoneMatch.Any(tag => tag.Tag.Value == etag || tag.Tag.Value == "*"))

@@ -25,6 +25,13 @@ function query(sql, role = 'reader') {
 test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', async t => {
   assert.ok(candidate, 'Set WORKSHOP_NODE_ROOT to the pinned admitted Squash Node checkout');
   const candidateRoot = resolve(candidate);
+  const revision = process.env.WORKSHOP_NODE_REVISION;
+  assert.match(revision ?? '', /^[a-f0-9]{40}$/, 'Set WORKSHOP_NODE_REVISION to the full Node backend Git SHA');
+  const git = (...args) => execFileSync('git', args, { cwd: candidateRoot, encoding: 'utf8', windowsHide: true }).trim();
+  assert.equal(git('rev-parse', 'HEAD'), revision, 'The comparison must use the expected Node revision');
+  assert.equal(git('status', '--porcelain', '--', 'src', 'package-lock.json', 'tests/helpers/http.mjs', 'tests/support/mongo-fixture.mjs'), '',
+    'The Node source and fixture helpers must match the pinned revision');
+  console.log('Node comparison revision:', revision);
   const require = createRequire(join(candidateRoot, 'package.json'));
   process.env.NODE_ENV = 'test';
   process.env.JWT_SECRET = signingKey;
@@ -95,9 +102,9 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
     const [source, target] = await Promise.all([nodeUrl, appUrl].map(url => fetch(url + path, { headers, cache: 'force-cache' })));
     assert.equal(source.status, status, label + ' Node status');
     assert.equal(target.status, status, label + ' .NET status');
-    if (status === 200 || status === 304) {
-      for (const header of ['etag', 'cache-control', 'vary']) assert.equal(target.headers.get(header), source.headers.get(header), label + ' ' + header);
-    }
+    const headersToCompare = ['cache-control', 'vary'];
+    if (status === 200 || status === 304) headersToCompare.push('etag');
+    for (const header of headersToCompare) assert.equal(target.headers.get(header), source.headers.get(header), label + ' ' + header);
     if (status === 304) return;
     const [expected, actual] = await Promise.all([source.json(), target.json()]);
     for (const body of [expected, actual]) body.people?.sort((a, b) => a.id.localeCompare(b.id));
@@ -107,10 +114,13 @@ test('same disposable Work fixture agrees on Node/Mongo and .NET/PostgreSQL', as
 
   await compare('anonymous', null, 401);
   await compare('wrong audience', token(1, { audience: 'ops' }), 401);
+  await compare('similar audience', token(1, { audience: 'api/' }), 401);
+  await compare('multiple audiences', token(1, { audience: ['api', 'ops'] }), 401);
   await compare('expired', token(1, { expiresIn: -1 }), 401);
   await compare('missing session', token(1, {}, 'f'.repeat(64)), 401);
   await compare('unadmitted account', token(5), 403);
   await compare('former member', token(6), 404);
+  await compare('nonexistent project', token(1), 404, '100000000000000000000099');
   const owner = await compare('owner', token(1), 200);
   assert.equal(owner.body.role, 'owner');
   assert.equal(owner.body.items.length, 8);
