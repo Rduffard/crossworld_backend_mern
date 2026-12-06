@@ -110,8 +110,10 @@ Squash writers before attempting either write operation.
 Project owners can archive and restore projects from Project Settings. A project
 keeps its tickets, membership and evidence while archived, and authorized members
 can read it. Public projections and mutation actions are unavailable until restore.
-Permanent deletion requires an archived, private, empty project with no work,
-associations, evidence or member history and exact name confirmation.
+An authorized owner can permanently delete an archived project, including a
+populated project. Project Settings warns that deletion removes the project and
+its work, membership, invitations, and evidence. Confirm permanent deletion and
+enter the current project name exactly. Verify deletion using a disposable fixture.
 
 A ticket's stable link includes its project and ticket UUID. Only an owner can
 archive or restore a ticket. Archive is reversible and keeps comments, evidence,
