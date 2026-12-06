@@ -112,4 +112,5 @@ with the exact disposable stage directory when finished.
 
 See the [Squash migration decision and acceptance matrix](../docs/squash-postgresql-contract.md)
 for identity, parity and recovery requirements and the [API and documentation
-guide](API.md) for Swagger, Postman and request examples.
+guide](API.md) for Swagger, Postman and request examples. Use the [Workshop
+delivery rehearsal](delivery.md) to verify a staged artifact pair and roll it back.
