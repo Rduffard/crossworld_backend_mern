@@ -1,11 +1,19 @@
-const value = process.env.CROSSWORLD_QUALIFICATION_ISSUER;
+const mode = process.env.CROSSWORLD_IDENTITY_AUTHORITY;
+const fixture = process.env.CROSSWORLD_QUALIFICATION_ISSUER;
+const replacement = "https://account.crossworldcreative.com";
+const production = process.env.NODE_ENV === "production";
+if (mode !== undefined && mode !== "mern" && mode !== "replacement") {
+  throw new Error("Choose an explicit Crossworld identity authority.");
+}
+if (fixture && (production || mode === "replacement")) {
+  throw new Error("Qualification routing is unavailable in the production authority profile.");
+}
+const value = mode === "replacement" ? replacement : fixture;
 const authority = value ? new URL(value) : null;
-
-const hosted = value === "https://account.crossworldcreative.com" &&
-  process.env.CROSSWORLD_ALLOW_HOSTED_ISSUER_QUALIFICATION === "1";
-const loopback = authority?.protocol === "http:" && authority.hostname === "127.0.0.1";
-
-if (authority && (process.env.NODE_ENV === "production" || value !== authority.origin || !(loopback || hosted))) {
+if (fixture && (fixture !== authority.origin || !(
+  authority.protocol === "http:" && authority.hostname === "127.0.0.1" ||
+  fixture === replacement && process.env.CROSSWORLD_ALLOW_HOSTED_ISSUER_QUALIFICATION === "1"
+))) {
   throw new Error("Replacement authority adapters require an approved qualification origin.");
 }
 
