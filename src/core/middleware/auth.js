@@ -3,6 +3,7 @@ const { JWT_SECRET } = require("../../config/env");
 const UnauthorizedError = require("../errors/unauthorized-error");
 const User = require("../../modules/users/model");
 const session = require("../../modules/auth/session");
+const qualification = require("./qualificationIdentity");
 
 module.exports = async (req, res, next) => {
   const { authorization } = req.headers;
@@ -14,6 +15,10 @@ module.exports = async (req, res, next) => {
   const token = authorization.replace("Bearer ", "");
 
   try {
+    if (qualification.enabled) {
+      req.user = await qualification.actor(token);
+      return req.user ? next() : next(new UnauthorizedError("Authorization required"));
+    }
     req.user = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] });
     const production = process.env.NODE_ENV === "production";
     if (typeof req.user._id !== "string" || !req.user._id ||
