@@ -11,6 +11,17 @@ const communityRoutes = require("../modules/community/routes");
 
 const NotFoundError = require("../core/errors/not-found-error");
 
+if (process.env.CROSSWORLD_IDENTITY_AUTHORITY === "replacement") {
+  router.use("/auth", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.status(410).json({ message: "Use Crossworld Account for authentication." });
+  });
+  router.patch("/users/me", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.status(410).json({ message: "Manage your profile at Crossworld Account." });
+  });
+}
+
 router.use("/auth", authRoutes);
 router.use("/achievements", achievementRoutes);
 router.use("/users", userRoutes);
