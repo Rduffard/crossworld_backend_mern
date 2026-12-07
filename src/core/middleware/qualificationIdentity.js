@@ -1,9 +1,12 @@
 const value = process.env.CROSSWORLD_QUALIFICATION_ISSUER;
 const authority = value ? new URL(value) : null;
 
-if (authority && (process.env.NODE_ENV === "production" || authority.protocol !== "http:" ||
-  authority.hostname !== "127.0.0.1" || value !== authority.origin)) {
-  throw new Error("Replacement authority adapters require an exact loopback qualification origin.");
+const hosted = value === "https://account.crossworldcreative.com" &&
+  process.env.CROSSWORLD_ALLOW_HOSTED_ISSUER_QUALIFICATION === "1";
+const loopback = authority?.protocol === "http:" && authority.hostname === "127.0.0.1";
+
+if (authority && (process.env.NODE_ENV === "production" || value !== authority.origin || !(loopback || hosted))) {
+  throw new Error("Replacement authority adapters require an approved qualification origin.");
 }
 
 async function actor(token) {
